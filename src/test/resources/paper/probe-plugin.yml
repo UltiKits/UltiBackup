@@ -1,0 +1,8 @@
+name: UltiBackupPaperProbe
+version: '1.0.0'
+main: com.ultikits.plugins.backup.paper.BackupPaperProbe
+api-version: '26.3'
+depend: [UltiTools]
+commands:
+  backuppaperprobe:
+    description: Observe backup command replies to the real console
