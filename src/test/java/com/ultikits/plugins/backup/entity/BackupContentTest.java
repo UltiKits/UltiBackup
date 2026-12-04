@@ -1,6 +1,8 @@
 package com.ultikits.plugins.backup.entity;
 
+import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.UltiBackupTestHelper;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -14,25 +16,34 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @DisplayName("BackupContent Tests")
+@UltiToolsTest(UltiBackup.class)
 class BackupContentTest {
 
     @TempDir
     Path tempDir;
 
-    @BeforeEach
-    void setUp() throws Exception {
-        UltiBackupTestHelper.setUp();
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiBackupTestHelper.tearDown();
+    @Test
+    void verifiesUnmodifiedPaper12111Fixture() throws Exception {
+        Path isolated = tempDir.resolve("legacy.yml");
+        try (InputStream sample = getClass().getResourceAsStream("/legacy/paper-1.21.11-backup.yml")) {
+            assertThat(sample).isNotNull();
+            Files.copy(sample, isolated);
+        }
+        assertThat(BackupContent.verifyChecksum(isolated.toFile(),
+            "d7320a73a2c080721c021ed0fc3f2ed20f024f30de125886317c379017130a5d")).isTrue();
+        BackupContent content = BackupContent.loadFromFile(isolated.toFile());
+        assertThat(content.getExpLevel()).isEqualTo(17);
+        assertThat(content.getExpProgress()).isEqualTo(0.25f);
+        assertThat(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(isolated))))
+            .isEqualTo("5f4669de42e3f3e420c1c0fbc02477b75e2a2b96e380046b66fed393eaa76714");
     }
 
     // ==================== Checksum Calculation ====================

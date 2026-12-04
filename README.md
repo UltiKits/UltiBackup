@@ -1,7 +1,7 @@
 # UltiBackup
 
 [![UltiTools Module](https://img.shields.io/badge/UltiTools-Module-blue)](https://github.com/UltiKits/UltiTools-Reborn)
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-6.3.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 **UltiBackup** 是 UltiTools-API 框架的一个插件模块，为 Minecraft 服务器提供玩家背包备份与恢复功能。支持自动备份、手动备份、GUI 管理和数据完整性校验。
 
@@ -35,7 +35,7 @@
 ## 📦 安装
 
 ### 依赖项
-- **UltiTools-API 6.3.0+** - 核心框架。本模块声明 `api-version: 630`，更早的框架会拒绝加载它
+- **UltiTools-API 7.1.0+** - 核心框架。本模块声明 `api-version: 710`，更早的框架会拒绝加载它
 
 ### 安装步骤
 1. 确保已安装 UltiTools-API
@@ -234,16 +234,18 @@ complete: true
 - 🇨🇳 简体中文 (zh)
 - 🇺🇸 English (en)
 
-语言文件位置：`plugins/UltiTools/pluginConfig/UltiBackup/lang/`
+在框架配置中使用 `language: auto` 时，玩家收到其客户端语言的消息；控制台使用 `fallback-language`。
+要覆盖内置文案，请在 `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` 中写入要替换的键，再执行 `/ul reload UltiBackup`。
+升级不会自动导入 `lang/` 中的自定义内容；按[旧文案对照表](docs/migration-6x-to-7x.md)迁移键名、MiniMessage 颜色和命名参数。
 
-官方语言文件（`zh.yml`、`en.yml`）归 UltiTools 所有：与本版本自带内容不同的官方文件会在每次启动和每次模块重载时被恢复，原文件保留为 `.bak`。要自定义消息或添加翻译：在同一目录中把官方文件复制为以其语言代码加连字符开头的文件（例如 `en-ja.yml`），修改或翻译副本，并在 `plugins/UltiTools/config.yml` 中设置 `language: en-ja`（整个服务器唯一的语言设置）。副本中缺少的条目使用文件名开头那种官方语言的文本；文件名为其他形式时（例如 `ja.yml`），缺少的条目显示英文，并记录一条警告（UltiKits/UltiTools-Reborn#616）。
+升级前请另存备份目录与元数据库。7.x 写出的物品数据不能用 6.x 恢复；回退时请使用升级前另存的副本。
 
 ## 📝 更新日志
 
 ### v2.0.0
 
-- Requires UltiTools-API 6.3.0 or later (`api-version: 630`); upgrade the framework before replacing the module JAR.
-  需要 UltiTools-API 6.3.0 或更高版本（`api-version: 630`）；请先升级框架，再替换本模块 JAR。
+- Declared API level `630` for the config-bound scheduler in this historical release.
+  此历史版本为配置绑定调度声明 `api-version: 630`。
 - Automatic backups use `auto_backup.interval_seconds` (default 1800 seconds), with interval changes applied by `/ul reload`. The old `auto_backup.interval` key is deprecated and is not converted.
   自动备份改用 `auto_backup.interval_seconds`（默认 1800 秒），修改间隔后执行 `/ul reload` 即生效；旧的 `auto_backup.interval` 键已弃用，不会自动转换。
 - Backup-creating commands capture player state on the main thread and write asynchronously; module reload now applies configuration changes.

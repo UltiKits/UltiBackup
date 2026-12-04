@@ -1,18 +1,20 @@
 package com.ultikits.plugins.backup.entity;
 
-import com.ultikits.plugins.backup.UltiBackupTestHelper;
+import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.service.BackupService;
-import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.io.File;
@@ -20,17 +22,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
 
 /**
  * Restoring a backup whose items cannot be read
@@ -51,22 +51,36 @@ import static org.mockito.Mockito.verify;
  * cannot come from a restore that never applies anything.
  */
 @DisplayName("Restore of an unreadable backup changes nothing and reports failure (UltiBackup#21)")
+@UltiToolsTest(value = UltiBackup.class, config =
+    @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupRestoreSafetyTest {
 
-    @TempDir
-    Path tempDir;
+    @Autowired private BackupService service;
+    @Autowired private BackupConfig config;
 
+    private Path tempDir;
     private PlayerMock player;
+    private Logger logger;
+    private final List<LogRecord> restoreLogs = new ArrayList<>();
+    private final Handler capture = new Handler() {
+        @Override public void publish(LogRecord record) { restoreLogs.add(record); }
+        @Override public void flush() { }
+        @Override public void close() { }
+    };
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiBackupTestHelper.setUp();
-        player = MockBukkit.getMock().addPlayer("Restorer");
+    void setUp(ServerMock server) throws IOException {
+        tempDir = Files.createTempDirectory(service.getBackupsDirectory().toPath(), "restore-");
+        player = server.addPlayer("Restorer");
+        logger = Bukkit.getPluginManager().getPlugin("UltiTools").getLogger();
+        logger.addHandler(capture);
     }
 
     @AfterEach
-    void tearDown() throws Exception {
-        UltiBackupTestHelper.tearDown();
+    void tearDown() {
+        if (logger != null) {
+            logger.removeHandler(capture);
+        }
     }
 
     /** What the player holds when the backup is taken. */
@@ -346,14 +360,16 @@ class BackupRestoreSafetyTest {
         File file = tempDir.resolve("no-armor.yml").toFile();
         giveBackedUpState();
         BackupContent.fromPlayer(player, false, true, true).saveToFile(file);
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
-        BackupConfig config = UltiBackupTestHelper.createDefaultConfig();
-        org.mockito.Mockito.when(config.isBackupArmor()).thenReturn(false);
-        UltiBackupTestHelper.setField(service, "config", config);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        boolean previous = config.isBackupArmor();
+        config.setBackupArmor(false);
+        BackupService.RestoreResult result;
+        try {
+            result = service.forceRestore(player, metadataFor(file));
+        } finally {
+            config.setBackupArmor(previous);
+        }
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.SUCCESS);
         assertThat(player.getInventory().getChestplate()).isEqualTo(new ItemStack(Material.DIAMOND_CHESTPLATE));
@@ -492,11 +508,10 @@ class BackupRestoreSafetyTest {
         BackupContent backup = BackupContent.fromPlayer(player, true, true, true);
         backup.setExpLevel(-3);
         backup.saveToFile(file);
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        BackupService.RestoreResult result = service.forceRestore(player, metadata);
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.RESTORE_FAILED);
         assertCurrentStateUnchanged();
@@ -527,10 +542,9 @@ class BackupRestoreSafetyTest {
 
         assertThatThrownBy(() -> BackupContent.loadFromFile(file)).isInstanceOf(IOException.class);
 
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
-        assertThat(service.forceRestore(player, metadata[0])).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
+        assertThat(service.forceRestore(player, metadata)).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
         assertCurrentStateUnchanged();
     }
 
@@ -553,10 +567,9 @@ class BackupRestoreSafetyTest {
         assertThatThrownBy(() -> BackupContent.loadFromFile(broken)).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> BackupContent.loadFromFile(fraction)).isInstanceOf(IOException.class);
 
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(broken, metadata);
+        BackupMetadata metadata = metadataFor(broken);
         giveCurrentState();
-        assertThat(service.forceRestore(player, metadata[0])).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
+        assertThat(service.forceRestore(player, metadata)).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
         assertCurrentStateUnchanged();
     }
 
@@ -641,21 +654,12 @@ class BackupRestoreSafetyTest {
 
     // ==================== Through BackupService#forceRestore, with a real file ====================
 
-    private BackupService serviceWith(File backupFile, BackupMetadata[] metadataOut) throws Exception {
-        BackupService service = new BackupService();
-        BackupConfig config = UltiBackupTestHelper.createDefaultConfig();
-        UltiBackupTestHelper.setField(service, "plugin", UltiBackupTestHelper.getMockPlugin());
-        UltiBackupTestHelper.setField(service, "config", config);
-        @SuppressWarnings("unchecked")
-        DataOperator<BackupMetadata> operator = mock(DataOperator.class);
-        UltiBackupTestHelper.setField(service, "dataOperator", operator);
-        UltiBackupTestHelper.setField(service, "backupsDirectory", tempDir.toFile());
-
-        BackupMetadata metadata = spy(BackupMetadata.builder().filePath(backupFile.getName()).build());
+    private BackupMetadata metadataFor(File backupFile) {
+        Path dataFolder = service.getBackupsDirectory().toPath().getParent();
+        BackupMetadata metadata = BackupMetadata.builder()
+            .filePath(dataFolder.relativize(backupFile.toPath()).toString()).build();
         metadata.setId("backup-21");
-        doReturn(backupFile).when(metadata).getBackupFile();
-        metadataOut[0] = metadata;
-        return service;
+        return metadata;
     }
 
     /**
@@ -677,11 +681,10 @@ class BackupRestoreSafetyTest {
     void forceRestoreOfReadableFileSucceeds() throws Exception {
         File file = tempDir.resolve("readable.yml").toFile();
         backupOfBackedUpState().saveToFile(file);
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        BackupService.RestoreResult result = service.forceRestore(player, metadata);
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.SUCCESS);
         assertThat(player.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
@@ -693,17 +696,22 @@ class BackupRestoreSafetyTest {
         File file = tempDir.resolve("broken.yml").toFile();
         backupOfBackedUpState().saveToFile(file);
         breakInventoryBlock(file);
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        BackupService.RestoreResult result = service.forceRestore(player, metadata);
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.RESTORE_FAILED);
         assertCurrentStateUnchanged();
-        verify(UltiBackupTestHelper.getMockLogger())
-                .warn(any(BackupContent.UnreadablePartException.class), contains("backup.log.restore_unreadable"));
-        verify(UltiBackupTestHelper.getMockLogger(), never()).info(contains("backup.log.restored"));
+        assertThat(restoreLogs).anySatisfy(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(record.getThrown()).isInstanceOf(BackupContent.UnreadablePartException.class);
+            assertThat(record.getMessage()).contains("was not restored", "nothing was changed");
+        });
+        assertThat(restoreLogs).noneSatisfy(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.INFO);
+            assertThat(record.getMessage()).contains("Restored backup");
+        });
     }
 
     @Test
@@ -717,11 +725,10 @@ class BackupRestoreSafetyTest {
         // saveToFile writes the whole file in one pass with no temporary file, so a crash or a full
         // disk leaves a prefix: the inventory block, which is written first, and nothing after it.
         Files.write(file.toPath(), text.substring(0, armor + 1).getBytes(StandardCharsets.UTF_8));
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        BackupService.RestoreResult result = service.forceRestore(player, metadata);
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
         assertCurrentStateUnchanged();
@@ -733,11 +740,10 @@ class BackupRestoreSafetyTest {
         File file = tempDir.resolve("emptied.yml").toFile();
         backupOfBackedUpState().saveToFile(file);
         Files.write(file.toPath(), new byte[0]);
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        BackupService.RestoreResult result = service.forceRestore(player, metadata);
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
         assertCurrentStateUnchanged();
@@ -748,14 +754,14 @@ class BackupRestoreSafetyTest {
     void forceRestoreOfUnparsableFileFails() throws Exception {
         File file = tempDir.resolve("garbage.yml").toFile();
         Files.write(file.toPath(), "inventory: [\n  : : :\n".getBytes(StandardCharsets.UTF_8));
-        BackupMetadata[] metadata = new BackupMetadata[1];
-        BackupService service = serviceWith(file, metadata);
+        BackupMetadata metadata = metadataFor(file);
         giveCurrentState();
 
-        BackupService.RestoreResult result = service.forceRestore(player, metadata[0]);
+        BackupService.RestoreResult result = service.forceRestore(player, metadata);
 
         assertThat(result).isEqualTo(BackupService.RestoreResult.LOAD_FAILED);
         assertCurrentStateUnchanged();
-        verify(UltiBackupTestHelper.getMockLogger(), never()).info(anyString());
+        assertThat(restoreLogs).noneMatch(record -> record.getLevel().equals(Level.INFO)
+            && record.getMessage().startsWith("[UltiBackup]"));
     }
 }

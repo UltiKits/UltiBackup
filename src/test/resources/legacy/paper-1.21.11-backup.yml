@@ -1,0 +1,56 @@
+# !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+# DO NOT MODIFY THIS FILE! 请勿修改此文件！
+# Any modification will cause checksum verification failure
+# 任何修改都会导致校验和验证失败，备份将无法恢复
+# !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+# Checksum: d7320a73a2c080721c021ed0fc3f2ed20f024f30de125886317c379017130a5d
+
+format: 2
+inventory: |
+  items:
+    '7':
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:diamond_sword
+      count: 1
+      components:
+        minecraft:lore: '["第一行",{color:"gray",text:"second line"}]'
+        minecraft:enchantment_glint_override: 0b
+        minecraft:enchantments: '{"minecraft:sharpness":3}'
+        minecraft:custom_name: '{color:"aqua",text:"6.x Backup"}'
+        minecraft:custom_data: '{PublicBukkitValues:{"backup_probe:marker":"legacy-value"}}'
+      schema_version: 1
+    '35':
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:golden_apple
+      count: 7
+      components:
+        minecraft:max_stack_size: '16'
+      schema_version: 1
+armor: |
+  items:
+    '3':
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:diamond_helmet
+      count: 1
+      schema_version: 1
+offhand: |
+  item:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:torch
+    count: 5
+    schema_version: 1
+enderchest: |
+  items:
+    '26':
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:diamond
+      count: 11
+      schema_version: 1
+expLevel: 17
+expProgress: 0.25
+complete: true

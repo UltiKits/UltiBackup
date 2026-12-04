@@ -1,16 +1,16 @@
 package com.ultikits.plugins.backup.entity;
 
-import com.ultikits.plugins.backup.UltiBackupTestHelper;
+import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.io.BufferedWriter;
@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * exactly as that format was written.
  */
 @DisplayName("A backup without experience never changes experience on restore (UltiKits/UltiBackup#27)")
+@UltiToolsTest(UltiBackup.class)
 class ExperienceNotCapturedTest {
 
     @TempDir
@@ -42,14 +43,8 @@ class ExperienceNotCapturedTest {
     private PlayerMock player;
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiBackupTestHelper.setUp();
-        player = MockBukkit.getMock().addPlayer("Restorer");
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiBackupTestHelper.tearDown();
+    void setUp(ServerMock server) {
+        player = server.addPlayer("Restorer");
     }
 
     private File savedWithout(String name) throws IOException {

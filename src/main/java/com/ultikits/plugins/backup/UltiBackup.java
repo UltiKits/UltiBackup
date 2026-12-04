@@ -1,10 +1,10 @@
 package com.ultikits.plugins.backup;
 
+import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
-
-import java.util.Arrays;
-import java.util.List;
+import com.ultikits.ultitools.text.Messages;
 
 /**
  * UltiBackup - Inventory backup and restore module.
@@ -17,15 +17,12 @@ import java.util.List;
     scanBasePackages = {"com.ultikits.plugins.backup"}
 )
 public class UltiBackup extends UltiToolsPlugin {
+    @Autowired
+    private Messages messages;
 
     @Override
     public boolean registerSelf() {
-        getLogger().info(i18n("backup.log.enabled"));
+        getLogger().info(ConsoleText.render(messages, "backup.log.enabled"));
         return true;
-    }
-
-    @Override
-    public List<String> supported() {
-        return Arrays.asList("zh", "en");
     }
 }

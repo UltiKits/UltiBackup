@@ -1,33 +1,30 @@
 package com.ultikits.plugins.backup;
 
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import org.junit.jupiter.api.*;
 
 import java.lang.reflect.Method;
+import java.util.Locale;
+import java.util.logging.Level;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
 
 @DisplayName("UltiBackup Main Class Tests")
+@UltiToolsTest(UltiBackup.class)
 class UltiBackupTest {
+    @Autowired private UltiBackup module;
 
     @Test
     @DisplayName("registerSelf should return true")
-    void registerSelf() throws Exception {
-        UltiBackup plugin = mock(UltiBackup.class);
-        PluginLogger logger = mock(PluginLogger.class);
-        when(plugin.getLogger()).thenReturn(logger);
-        when(plugin.i18n(anyString())).thenAnswer(inv -> inv.getArgument(0));
-        when(plugin.registerSelf()).thenCallRealMethod();
-
-        boolean result = plugin.registerSelf();
-
-        assertThat(result).isTrue();
-        verify(logger).info("backup.log.enabled");
+    void registerSelf() {
+        try (var log = new BackupTestLog()) {
+            assertThat(module.registerSelf()).isTrue();
+            assertThat(log.messages(Level.INFO)).singleElement().asString().contains("UltiBackup");
+        }
     }
 
     @Test
@@ -49,14 +46,11 @@ class UltiBackupTest {
     }
 
     @Test
-    @DisplayName("supported should return zh and en")
-    void supported() throws Exception {
-        UltiBackup plugin = mock(UltiBackup.class);
-        when(plugin.supported()).thenCallRealMethod();
-
-        List<String> langs = plugin.supported();
-
-        assertThat(langs).containsExactly("zh", "en");
+    @DisplayName("Module ships both message catalogues")
+    void supported() {
+        for (Locale locale : List.of(Locale.ENGLISH, Locale.CHINESE)) {
+            assertThat(UltiBackup.class.getResource("/messages/" + locale.getLanguage() + ".yml")).isNotNull();
+        }
     }
 
     private static List<String> declaredMethodNames() {

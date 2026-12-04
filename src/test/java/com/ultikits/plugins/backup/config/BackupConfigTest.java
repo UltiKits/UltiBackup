@@ -1,17 +1,27 @@
 package com.ultikits.plugins.backup.config;
 
+import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.Field;
+import java.nio.file.Path;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 @DisplayName("BackupConfig Tests")
+@UltiToolsTest(UltiBackup.class)
 class BackupConfigTest {
+    @TempDir Path configurationRoot;
+    @Autowired private Messages messages;
 
     @Nested
     @DisplayName("Default Values")
@@ -187,18 +197,14 @@ class BackupConfigTest {
             assertThat(f).as("the legacy @ConfigEntry field at auto_backup.interval").isNotNull();
             assertThat(f.getInt(createRealConfig())).isEqualTo(30);
             ConfigEntry entry = f.getAnnotation(ConfigEntry.class);
-            assertThat(entry.comment()).contains("auto_backup.interval_seconds");
+            String key = entry.comment().substring(1, entry.comment().length() - 1);
+            assertThat(PlainTextComponentSerializer.plainText().serialize(messages.render(messages.key(key), Locale.ENGLISH)))
+                .contains("auto_backup.interval_seconds");
             assertThat(entry.previousComments()).contains("Auto backup interval in minutes (1-1440)");
         }
     }
 
-    /**
-     * Create a real BackupConfig using a mock path to avoid AbstractConfigEntity I/O.
-     * We use Mockito spy to bypass the superclass constructor's file loading.
-     */
     private BackupConfig createRealConfig() {
-        // Use mock to avoid AbstractConfigEntity file I/O, then set fields
-        BackupConfig config = mock(BackupConfig.class, withSettings().useConstructor("config/backup.yml").defaultAnswer(CALLS_REAL_METHODS));
-        return config;
+        return new BackupConfig(configurationRoot.resolve("backup.yml").toString());
     }
 }

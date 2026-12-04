@@ -5,6 +5,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [3.0.0-SNAPSHOT]
+
+### Changed
+
+- Require UltiTools-API 7.1.0 (`api-version: 710`), Paper 26.3, and Java 25. Archive the backup directory and metadata database before upgrading: 6.x cannot restore items saved on the newer server.
+- Switch to MiniMessage catalogues for English and Simplified Chinese. `language: auto` uses each player's client language; `fallback-language` controls console text. Copy customized legacy `lang/` entries to `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` using the [key and placeholder mapping](docs/migration-6x-to-7x.md), then run `/ul reload UltiBackup`. Old overrides are not imported.
+- Backup screens use the framework's Grid controls. The lower inventory can be rearranged, but backup icons and preview copies cannot be taken. On icons, double-click is ignored and a second left-click on the same slot within 250 ms is suppressed. Closing the screen before the next UI tick discards its pending click action.
+- UltiTools-API 7.1.0 hides the entire player-only backup command tree from the console, including bare `/backup` and its aliases. Paper now reports `Unknown or incomplete command` instead of the 6.x in-game-only message. Players with permission can still use the commands in game.
+
+### Fixed
+
+- Fix a 6.x defect that let a second backup for the same player in the same millisecond overwrite the first. Colliding backups use separate files; when the retention limit is reached, the newer backup wins a timestamp tie. Existing files, backup timestamps, YAML, checksums, and database columns are unchanged.
+- 修复 6.x 中同一玩家在同一毫秒创建第二份备份会覆盖第一份的问题。撞名时分别保存；达到保留上限时，同毫秒优先保留较新的一份。既有文件、备份时间、YAML、校验方式和数据库列不变。
+
 ## [2.0.0] - 2026-10-21
 
 ### Changed
@@ -24,14 +38,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module logs one warning at load and after each `/ul reload`, in the server's language, naming
   `auto_backup.interval_seconds`. The old key is still checked against 1-1440, so a value outside that range
   still refuses the module (see the README's known limitations). A server's
-  existing file gains the new key with its default at the first start; nothing it already holds is changed.
+  existing file gains the new key with its default at the first start. Existing values stay unchanged, and the
+  old default comment above `auto_backup.interval` is replaced with a deprecation notice.
 - 自动备份现在按新的键 `config/backup.yml` 中的 `auto_backup.interval_seconds` 执行，单位为秒（默认 1800，即与之前相同的
   30 分钟；范围 1 到 107374182）。间隔由 UltiTools 6.3.0 的配置绑定调度负责：修改后的值在 `/ul reload` 时生效，下一次备份
   不会因此提前或推迟到新间隔允许的范围之外；超出范围的值会被拒绝，保持当前运行的间隔，并将重载报告为部分完成。第一次自动备份
   仍在模块启动后一个间隔时执行。旧的分钟键 `auto_backup.interval` 不再生效，也从不被改写或换算，因为把 `30` 当作秒读取
   将意味着每 30 秒备份一次。若它不是默认值 30，模块会在加载时以及每次 `/ul reload` 后按服务器语言警告一次，并指出
   `auto_backup.interval_seconds`。旧键仍按 1-1440 校验，超出范围的值仍会使模块被拒绝加载（见 README 的已知限制）。
-  服务器已有的配置文件会在首次启动时加入带默认值的新键，其中已有的内容不会改变。
+  服务器已有的配置文件会在首次启动时加入带默认值的新键。已有配置值不变，`auto_backup.interval` 上方的旧默认注释会刷新为弃用说明。
 
 - This version requires UltiTools 6.3.0 or later and declares `api-version: 630` in `plugin.yml` (the released 1.0.0 declared `620`).
   The config-bound scheduling above exists only from UltiTools 6.3.0: an older framework would ignore it and run

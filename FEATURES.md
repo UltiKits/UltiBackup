@@ -90,8 +90,7 @@ rather than an error:
 
 **GUI page classes are not found by grepping for an annotation at all** — none of this
 repository's three GUI classes carries a page-marking annotation; they are identified
-structurally (implementing `InventoryHolder`, or extending
-`com.ultikits.ultitools.abstracts.gui.BaseConfirmationPage`) under the module's own `gui`
+structurally (using the framework's `UiService` to show a `Grid`) under the module's own `gui`
 package. The counting command for this Kind, applied here as `## GUI` section's own
 reconciliation note:
 
@@ -99,47 +98,33 @@ reconciliation note:
 find <repo-root>/src/main/java -path '*/gui/*' -name '*.java' -not -path '*/target/*' | wc -l
 ```
 
-**Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 9,
-`@EventListener` = 1 (class), `@EventHandler` = 4 (handler methods), `@Scheduled` = 1,
+**Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 8,
+`@EventListener` = 1 (class), `@EventHandler` = 2 (handler methods), `@Scheduled` = 1,
 `@ConditionalOnConfig` = 0, `@ConfigEntity` = 1, `@ConfigEntry` = 9, `@Table` = 1 — confirmed by
-reading `BackupCommand.java` directly (9 `@CmdMapping` sites at lines 51, 62, 90, 112, 131, 152,
-171, 196, 228: `` (bare), `list`, `create`, `restore <number>`, `restore <number> force`,
-`saveall`, `admin <player>`, `admin create <player>`, `help`) and `BackupConfig.java` (9
-`@ConfigEntry` sites at lines 24, 41, 65, 70, 73, 77, 80, 83, 86). The `find`-based GUI-class count
+reading `BackupCommand.java` directly (bare root, `list`, `create`, `restore <number>`,
+`restore <number> force`, `saveall`, `admin <player>`, `admin create <player>`) and
+`BackupConfig.java` (9 `@ConfigEntry` sites). The `find`-based GUI-class count
 above returns 3, matching the module's independently-derived list of GUI classes excluded
 from the coverage gate (`BackupGUI`, `BackupPreviewGUI`, `ForceRestoreConfirmPage`),
-confirmed by reading all three files directly. This document's command-row count matches the
-`@CmdMapping` annotation-site count exactly (9 against 9) — unlike the framework's own
-`/upm`/`/ulticloud` sections, this module has no bare-`help`-argument `@CmdMapping`-free dispatch
-path documented as an extra row: `help` is itself an explicit `@CmdMapping(format = "help")` site
-(line 228) that simply delegates to `handleHelp`, not a `BaseCommandExecutor#onCommand`
-short-circuit.
+confirmed by reading all three files directly. The ninth command row is the generated `help`
+node, which calls `BackupCommand#handleHelp` without its own `@CmdMapping`.
 
-**Reconciliation note — event Kind (4 handler methods against 3 `event`-Kind rows below):** this
-is a deliberate, explained mismatch, not an omission. `BackupListener` carries 4
-`@EventHandler` methods; only `onPlayerDeath` and `onPlayerQuit` are catalogued as `event`-Kind
-rows in `## Auto-Backup Triggers` below. The other two (`onBackupGUIClick`, `onPreviewGUIClick`)
-are the click-routing implementation *for* this module's `gui`-Kind rows, not independent
-player-visible behaviours of their own — a player experiences "click a backup item in the
-browser GUI", not "an inventory-click event fired". Each is instead named, by method, in the
-`gui`-Kind row's own Feature text in `## GUI` below, so the reconciliation table's `@EventListener`
-line states the true handler-method count (4) against the row count actually attributable to the
-`event` Kind (3), with this note as the stated reason for the other two. The third `event`-Kind row,
-`ultibackup.lifecycle.reload` in `## Lifecycle Hooks`, has no `@EventHandler` of its own: it is
-`event`-Kind because the framework's `/ul reload` drives it.
+**Reconciliation note — event Kind (2 handler methods, 3 rows):** `BackupListener` handles only
+death and quit. The framework dispatches the `Grid` clicks and drives `ultibackup.lifecycle.reload`
+through `/ul reload`; neither requires an inventory listener or reload event handler in this module.
 
 ## Backup and Restore Commands
 
 `BackupCommand` — class-level `@CmdExecutor(alias = {"backup", "invbackup", "bk"}, permission =
-"ultibackup.use", description = "backup.command.description")`, `@CmdTarget(PLAYER)`. All nine
-`@CmdMapping` sites below live on this one class.
+"ultibackup.use", description = "backup.command.description")`, `@CmdTarget(PLAYER)`. Its eight
+annotated mappings and the generated help command are listed below.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultibackup.backup.admin-create | Create a manual backup for another (online) player; additionally requires the sender hold `ultibackup.admin` (a hand-coded body check, not a declared `@CmdMapping` permission — see Conventions); reads the target's inventory on the main thread and writes asynchronously, as `.create` does (fixed, `UltiKits/UltiBackup#13`) | command | `/backup admin create <player>` | ultibackup.use | player | admin | brief | BackupCommand#adminCreateBackup |
 | ultibackup.backup.admin-view | Open the backup browser GUI for another player's (online or offline) backups; additionally requires the sender hold `ultibackup.admin` (hand-coded body check) | command | `/backup admin <player>` | ultibackup.use | player | admin | brief | BackupCommand#adminBackups |
 | ultibackup.backup.create | Create a manual backup of the sender's own inventory/armor/ender chest/experience (per `BackupConfig`'s three include toggles); additionally requires the sender hold `ultibackup.create` (hand-coded body check); reads the player's inventory, armor, off-hand, ender chest and experience on the main thread when the command runs, then writes the file and the database row asynchronously and replies when that is done (fixed, `UltiKits/UltiBackup#13`: the whole command used to run `@RunAsync`, reading the live inventory off the main thread) | command | `/backup create` | ultibackup.use | player | player | brief | BackupCommand#createBackup |
-| ultibackup.backup.help | Print the `/backup` command usage summary, with three admin-only lines shown only to a sender holding `ultibackup.admin` | command | `/backup help` | ultibackup.use | player | player | none | BackupCommand#help |
+| ultibackup.backup.help | Print the `/backup` command usage summary, with three admin-only lines shown only to a sender holding `ultibackup.admin` | command | `/backup help` | ultibackup.use | player | player | none | BackupCommand#handleHelp |
 | ultibackup.backup.list | List the sender's own backups (up to 5, newest first, with an overflow count for the rest) | command | `/backup list` | ultibackup.use | player | player | brief | BackupCommand#listBackups |
 | ultibackup.backup.open | Open the paginated backup browser GUI (`ultibackup.gui.backup-browser`) for the sender's own backups; this is the module's default (bare-argument) command | command | `/backup` (bare, no arguments) | ultibackup.use | player | player | brief | BackupCommand#openBackups |
 | ultibackup.backup.restore | Restore one of the sender's own backups by its list position, after SHA-256 checksum verification; on a checksum mismatch, reports failure and does NOT restore — the sender must separately run the `.restore-force` command below to override. Every part is read back before the inventory is touched; a part that cannot be read back refuses the restore with nothing changed (`UltiKits/UltiBackup#21`) | command | `/backup restore <number>` | ultibackup.use | player | player | brief | BackupCommand#restoreBackup |
@@ -156,16 +141,20 @@ and again in its
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.gui.backup-browser | Paginated (45-per-page) chest GUI listing the target player's backups, newest first; left-click restores, shift+left-click opens the preview GUI, right-click deletes (requires `ultibackup.delete` or `ultibackup.admin`; the row is removed first and the content file after it, and a backup whose row is already gone is answered with `Backup not found!` instead of `Backup deleted!`); a create-new-backup button (slot 47) and page navigation (slots 45/53) round out the bottom row. Creating the first backup from a browser opened with zero backups refreshes that same browser to show it (`UltiKits/UltiBackup#39`). Click routing lives entirely in `BackupListener#onBackupGUIClick`, not in this class — the class itself only renders | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#updateInventory, BackupListener#onBackupGUIClick |
-| ultibackup.gui.backup-preview | Read-only, tabbed (inventory / armor+offhand / ender chest) preview of one backup's stored contents, without restoring anything; a close button returns to nothing (simply closes the inventory). Click routing lives in `BackupListener#onPreviewGUIClick` | gui | shift+left-click a backup item in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#updateInventory, BackupListener#onPreviewGUIClick |
-| ultibackup.gui.force-restore-confirm | Confirmation dialogue (extends the framework's `BaseConfirmationPage`, the only one of this module's three GUI classes to use it rather than a raw `InventoryHolder`) warning that the target backup failed checksum verification and that force-restoring risks item loss or corruption; Confirm performs the restore, Cancel aborts with no state change. A restore reads every part it will apply before it changes anything: when a part that is not empty cannot be read back into items, nothing is cleared or applied and the sender is told the restore failed (`UltiKits/UltiBackup#21`); a backup file that is not valid YAML, has no `inventory` section, is cut off before its last key (`expProgress`), or whose entries are not what the module writes (a part that is not text, `armor` without `offhand` or the reverse, `expLevel` missing or not an integer, `expProgress` not a number) is refused as a load failure; a part holding a slot outside the inventory it is restored to (36 storage, 4 armor, 27 ender chest slots) counts as unreadable; when `backup_exp` is on, a negative `expLevel` or an `expProgress` outside 0-1 refuses the restore the same way, before anything changes | gui | `ultibackup.backup.restore-force` (the `/backup restore <number> force` command path), OR left-clicking a backup item in `ultibackup.gui.backup-browser` whose checksum verification fails — that click path is `BackupListener#handleRestore` specifically, NOT the plain `/backup restore <number>` command: `BackupCommand#handleRestore` (a separate, identically-named private method on a different class) only sends the checksum-failure chat lines on a CHECKSUM_FAILED result and never opens this dialogue at all, so a checksum failure reached via the bare command (without `force`) does NOT route here | n/a | n/a | player | detailed | ForceRestoreConfirmPage#setupDialogContent, ForceRestoreConfirmPage#onConfirm, ForceRestoreConfirmPage#onCancel |
+| ultibackup.gui.backup-browser | Paginated Grid (45-per-page) listing the target player's backups, newest first; left-click restores, shift+left-click previews, right-click deletes with `ultibackup.delete` or `ultibackup.admin`. The row is removed before the file; an already-removed row shows `Backup not found!`. Slot 47 creates a backup; slots 45/53 navigate. Creating the first backup refreshes the same browser (`UltiKits/UltiBackup#39`) | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
+| ultibackup.gui.backup-preview | Read-only Grid with inventory, armor+offhand and ender-chest tabs. Preview items cannot be taken or used to change the backup; Close only closes the inventory | gui | shift+left-click a backup item in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#open |
+| ultibackup.gui.force-restore-confirm | A Grid warns about a checksum failure. Confirm skips checksum verification, not validation of the data to be applied. Invalid or incomplete file structure is refused as a load failure. If a part that is not empty cannot be decoded (including out-of-range slots) or the experience values to apply are invalid, the restore fails without changing any part of the player state (`UltiKits/UltiBackup#21`). Cancel does not restore anything | gui | `/backup restore <number> force`, or left-click a backup with a failed checksum in the browser. Plain `/backup restore <number>` only reports that a checksum failed | n/a | n/a | player | detailed | ForceRestoreConfirmPage#open, BackupContent#restoreToPlayer |
+
+| Gesture | 6.x | 7.1.0 Grid |
+|---|---|---|
+| Double-click a backup icon to collect matching stacks | First click acts as the ordinary left click; the inventory event is cancelled | The double-click event does not invoke the icon action or collect items |
+| Repeat a left-click on the same icon within 250 ms | Both callbacks can run | The repeated callback is suppressed |
+| Close after clicking, before the next UI tick | Callback runs immediately, before the close | Closing drops the pending callback |
+| Rearrange the lower player inventory | Clicks were cancelled by the module listener | Grid allows ordinary rearrangement there; preview items and icons cannot transfer into it |
 
 ## Auto-Backup Triggers
 
-`BackupListener` — class-level `@EventListener`. Two of this class's four `@EventHandler`
-methods are catalogued here (see the Conventions section's own reconciliation note for the other
-two, which are `ultibackup.gui.*`'s own click-routing implementation, not independent
-player-visible events).
+`BackupListener` is the module's `@EventListener`; both of its `@EventHandler` methods are listed here.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|

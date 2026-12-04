@@ -1,176 +1,114 @@
 package com.ultikits.plugins.backup.i18n;
 
-import com.ultikits.plugins.backup.UltiBackupTestHelper;
-import com.ultikits.plugins.backup.commands.BackupCommand;
+import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.gui.BackupGUI;
-import com.ultikits.plugins.backup.i18n.UltiBackupLanguageCatalogueTest.Catalogue;
 import com.ultikits.plugins.backup.service.BackupService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.entities.Colors;
-import com.ultikits.ultitools.entities.Language;
-import com.ultikits.ultitools.utils.XVersionUtils;
-
-import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.ItemStack;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.item.ItemRenderer;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.GridSlot;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.ArgumentCaptor;
-import org.mockito.MockedStatic;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-import java.util.Collections;
-import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-/**
- * UltiKits/UltiBackup#15: a backup's reason is shown through the {@code backup.reason.*} catalogue
- * entries in the server's language, not as the stored constant.
- * <p>
- * The plugin's {@code i18n} is answered by the framework's own {@link Language} over the module's
- * real shipped catalogue, so a key that is missing renders as the key, exactly as on a server.
- */
 @DisplayName("#15: backup reasons display through the catalogue")
+@UltiToolsTest(value = UltiBackup.class, config =
+    @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupReasonDisplayTest {
+    @Autowired private BackupService backups;
+    @Autowired private BackupGUI browser;
+    @Autowired private Messages messages;
+    @Autowired private ItemRenderer renderer;
 
-    private UltiToolsPlugin plugin;
-    private BackupService backupService;
-    private Player player;
-    private UUID playerUuid;
-    private Locale originalLocale;
-
-    @BeforeEach
-    void setUp() throws Exception {
-        originalLocale = Locale.getDefault();
-        UltiBackupTestHelper.setUp();
-        plugin = UltiBackupTestHelper.getMockPlugin();
-        backupService = mock(BackupService.class);
-        playerUuid = UUID.randomUUID();
-        player = UltiBackupTestHelper.createMockPlayer("TestPlayer", playerUuid);
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        Locale.setDefault(originalLocale);
-        UltiBackupTestHelper.tearDown();
-    }
-
-    private Map<String, String> speak(String code) throws Exception {
-        for (Catalogue c : UltiBackupLanguageCatalogueTest.loadModuleCatalogues()) {
-            if (c.code.equals(code)) {
-                Language language = new Language(c.entries);
-                lenient().when(plugin.i18n(anyString()))
-                        .thenAnswer(inv -> language.getLocalizedText(inv.getArgument(0)));
-                return c.entries;
-            }
-        }
-        throw new IllegalStateException("no catalogue for " + code);
-    }
-
-    private String listLineFor(String reason) throws Exception {
-        BackupMetadata backup = BackupMetadata.builder()
-                .playerUuid(playerUuid.toString()).playerName("TestPlayer")
-                .backupTime(1000L).backupReason(reason).worldName("world").build();
-        when(backupService.getBackups(playerUuid)).thenReturn(Collections.singletonList(backup));
-        BackupCommand command = new BackupCommand();
-        UltiBackupTestHelper.setField(command, "plugin", plugin);
-        UltiBackupTestHelper.setField(command, "backupService", backupService);
-
-        command.listBackups(player);
-
-        ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
-        verify(player, atLeastOnce()).sendMessage(sent.capture());
-        return sent.getAllValues().get(1);
-    }
-
-    @ParameterizedTest(name = "{0} in {1} shows {2}")
+    @ParameterizedTest(name = "{0} in {1} shows {3}")
     @CsvSource({
-            "DEATH,          en, backup.reason.death",
-            "QUIT,           en, backup.reason.quit",
-            "AUTO,           en, backup.reason.auto",
-            "MANUAL,         en, backup.reason.manual",
-            "ADMIN,          en, backup.reason.admin",
-            "DEATH,          zh, backup.reason.death",
-            "QUIT,           zh, backup.reason.quit",
-            "AUTO,           zh, backup.reason.auto",
-            "MANUAL,         zh, backup.reason.manual",
-            "ADMIN,          zh, backup.reason.admin",
-            "SOMETHING_ELSE, en, backup.reason.unknown",
-            "SOMETHING_ELSE, zh, backup.reason.unknown",
-            "death,          en, backup.reason.death"
+        "DEATH, en, death, Death Backup",
+        "QUIT, en, quit, Quit Backup",
+        "AUTO, en, auto, Auto Backup",
+        "MANUAL, en, manual, Manual Backup",
+        "ADMIN, en, admin, Admin Backup",
+        "DEATH, zh, death, 死亡备份",
+        "QUIT, zh, quit, 退出备份",
+        "AUTO, zh, auto, 自动备份",
+        "MANUAL, zh, manual, 手动备份",
+        "ADMIN, zh, admin, 管理员备份",
+        "SOMETHING_ELSE, en, unknown, Unknown",
+        "SOMETHING_ELSE, zh, unknown, 未知",
+        "death, en, death, Death Backup"
     })
-    @DisplayName("/backup list shows the catalogue label for the stored reason")
-    void listShowsCatalogueLabel(String reason, String code, String key) throws Exception {
-        Map<String, String> catalogue = speak(code);
-
-        String line = listLineFor(reason);
-
-        assertThat(catalogue).containsKey(key);
-        assertThat(line).endsWith(" " + catalogue.get(key)).doesNotContain(reason);
+    void listShowsCatalogueLabel(String reason, String code, String key, String label, ServerMock server) {
+        assertList(server, reason, code, key, label);
     }
 
     @Test
-    @DisplayName("a backup with no stored reason shows the unknown label")
-    void nullReasonShowsUnknown() throws Exception {
-        Map<String, String> en = speak("en");
-
-        assertThat(listLineFor(null)).endsWith(" " + en.get("backup.reason.unknown"));
+    void nullReasonShowsUnknown(ServerMock server) {
+        assertList(server, null, "en", "unknown", "Unknown");
     }
 
     @Test
-    @DisplayName("the mapping does not depend on the JVM's default locale (Turkish dotless i)")
-    void mappingIsLocaleIndependent() throws Exception {
-        Map<String, String> en = speak("en");
-        Locale.setDefault(new Locale("tr", "TR"));
-
-        assertThat(listLineFor("QUIT")).endsWith(" " + en.get("backup.reason.quit"));
-    }
-
-    @Test
-    @DisplayName("the backup browser's lore shows the catalogue label")
-    void guiLoreShowsCatalogueLabel() throws Exception {
-        Map<String, String> en = speak("en");
-        BackupMetadata backup = BackupMetadata.builder()
-                .playerUuid(playerUuid.toString()).playerName("TestPlayer")
-                .backupTime(1000L).backupReason("DEATH").worldName("world").build();
-        when(backupService.getBackups(playerUuid)).thenReturn(Collections.singletonList(backup));
-        Inventory inventory = mock(Inventory.class);
-
-        // Same static set-up as BackupGUITest, for the same measured reasons recorded there; the
-        // inventory is a mock so the item placed in slot 0 can be read back.
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS);
-             MockedStatic<XVersionUtils> xVersion = mockStatic(XVersionUtils.class)) {
-            bukkit.when(() -> Bukkit.createInventory(any(InventoryHolder.class), eq(54), anyString()))
-                    .thenReturn(inventory);
-            xVersion.when(() -> XVersionUtils.getColoredPlaneGlass(any(Colors.class)))
-                    .thenReturn(mock(ItemStack.class));
-
-            new BackupGUI(plugin, backupService, player, playerUuid, "TestPlayer");
+    void mappingIsLocaleIndependent(ServerMock server) {
+        Locale original = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertList(server, "QUIT", "en", "quit", "Quit Backup");
+        } finally {
+            Locale.setDefault(original);
         }
+    }
 
-        ArgumentCaptor<ItemStack> item = ArgumentCaptor.forClass(ItemStack.class);
-        verify(inventory).setItem(eq(0), item.capture());
-        List<String> lore = item.getValue().getItemMeta().getLore();
-        String expected = en.get("backup.gui.reason").replace("{REASON}", en.get("backup.reason.death"));
-        assertThat(lore).isNotNull().first().isEqualTo(expected);
+    @Test
+    void guiLoreShowsCatalogueLabel(ServerMock server) {
+        PlayerMock viewer = player(server, "en");
+        assertThat(backups.createBackup(viewer, "DEATH")).isNotNull();
+        var session = browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+        new TestTime(server).advanceTicks(1);
+        var icon = session.current().item(GridSlot.ofIndex(0)).orElseThrow().icon();
+        var item = renderer.render(icon, viewer);
+        var expected = messages.render(Text.of(messages.key("backup.gui.reason"),
+            Arg.text("reason", Text.of(messages.key("backup.reason.death")))), viewer);
+        assertThat(item.getData(DataComponentTypes.LORE).lines()).first().isEqualTo(expected);
+        assertThat(PlainTextComponentSerializer.plainText().serialize(expected)).isEqualTo("Reason: Death Backup");
+    }
+
+    private void assertList(ServerMock server, String reason, String code, String key, String label) {
+        PlayerMock viewer = player(server, code);
+        BackupMetadata saved = backups.createBackup(viewer, reason);
+        assertThat(saved).isNotNull();
+        assertThat(server.dispatchCommand(viewer, "backup list")).isTrue();
+        var assertion = new MessageAssertions(messages);
+        var reasonKey = messages.key("backup.reason." + key);
+        assertion.assertMessage(viewer, messages.key("backup.message.list_header"));
+        assertion.assertMessage(viewer, messages.key("backup.message.list_item"), Arg.number("number", 1),
+            Arg.string("time", saved.getFormattedTime()), Arg.text("reason", Text.of(reasonKey)));
+        assertThat(PlainTextComponentSerializer.plainText().serialize(messages.render(reasonKey, viewer)))
+            .isEqualTo(label);
+        assertThat(viewer.nextComponentMessage()).isNull();
+    }
+
+    private static PlayerMock player(ServerMock server, String code) {
+        PlayerMock viewer = server.addPlayer();
+        viewer.setLocale(Locale.forLanguageTag(code));
+        viewer.setOp(true);
+        while (viewer.nextComponentMessage() != null) {
+            continue;
+        }
+        return viewer;
     }
 }

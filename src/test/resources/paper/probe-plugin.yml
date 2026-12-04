@@ -1,0 +1,8 @@
+name: UltiBackupPaperProbe
+version: '1.0.0'
+main: com.ultikits.plugins.backup.paper.BackupPaperProbe
+api-version: '26.3'
+depend: [UltiTools]
+commands:
+  backuppaperprobe:
+    description: Verify backup console replies and legacy item restoration on real Paper

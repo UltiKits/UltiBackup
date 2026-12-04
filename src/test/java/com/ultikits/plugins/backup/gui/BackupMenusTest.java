@@ -1,0 +1,144 @@
+package com.ultikits.plugins.backup.gui;
+
+import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.config.BackupConfig;
+import com.ultikits.plugins.backup.entity.BackupMetadata;
+import com.ultikits.plugins.backup.service.BackupService;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Messages;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@UltiToolsTest(value = UltiBackup.class, config =
+    @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
+class BackupMenusTest {
+    @Autowired private BackupGUI browser;
+    @Autowired private BackupService backups;
+    @Autowired private Messages messages;
+    private PlayerMock owner;
+    private TestTime time;
+    private BackupMetadata saved;
+
+    @BeforeEach
+    void openBrowser(ServerMock server) {
+        owner = server.addPlayer("Owner");
+        time = new TestTime(server);
+        owner.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
+        owner.getInventory().setHelmet(new ItemStack(Material.IRON_HELMET));
+        owner.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+        owner.getEnderChest().setItem(2, new ItemStack(Material.EMERALD, 7));
+        saved = backups.createBackup(owner, "MANUAL");
+        assertThat(saved).isNotNull();
+        owner.getInventory().clear();
+        owner.getEnderChest().clear();
+        owner.getInventory().setItem(0, new ItemStack(Material.DIRT, 6));
+        while (owner.nextComponentMessage() != null) {
+            continue;
+        }
+        browser.open(owner, owner.getUniqueId(), owner.getName());
+        time.advanceTicks(1);
+        assertThat(top().getItem(0).getType()).isEqualTo(Material.CHEST);
+    }
+
+    @Test
+    void leftClickRestoresAndClosesTheBrowser() {
+        assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        time.advanceTicks(2);
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+        assertThat(owner.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
+        new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.restored"));
+    }
+
+    @Test
+    void shiftLeftOpensReadOnlyPreviewAndTabsKeepOriginalSlots() {
+        assertThat(click(0, ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY).isCancelled()).isTrue();
+        time.advanceTicks(2);
+        assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+        assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        assertThat(click(0, ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY).isCancelled()).isTrue();
+        assertThat(click(0, ClickType.NUMBER_KEY, InventoryAction.HOTBAR_SWAP).isCancelled()).isTrue();
+        time.advanceTicks(2);
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        assertThat(owner.getItemOnCursor().getType().isAir()).isTrue();
+
+        click(46, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        assertThat(top().getItem(3)).isEqualTo(new ItemStack(Material.IRON_HELMET));
+        assertThat(top().getItem(44)).isEqualTo(new ItemStack(Material.SHIELD));
+        click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        assertThat(top().getItem(2)).isEqualTo(new ItemStack(Material.EMERALD, 7));
+        click(53, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        assertThat(owner.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
+    }
+
+    @Test
+    void rightClickChecksPermissionsBeforeDeleting() {
+        var framework = Bukkit.getPluginManager().getPlugin("UltiTools");
+        owner.addAttachment(framework, "ultibackup.delete", false);
+        owner.addAttachment(framework, "ultibackup.admin", false);
+        click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        time.advanceTicks(2);
+        assertThat(backups.getBackup(saved.getId())).isNotNull();
+        assertThat(saved.getBackupFile()).isFile();
+        var assertions = new MessageAssertions(messages);
+        assertions.assertMessage(owner, messages.key("backup.message.no_permission"));
+
+        owner.addAttachment(framework, "ultibackup.delete", true);
+        click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        time.advanceTicks(2);
+        assertThat(backups.getBackup(saved.getId())).isNull();
+        assertThat(saved.getBackupFile()).doesNotExist();
+        assertions.assertMessage(owner, messages.key("backup.message.deleted"));
+    }
+
+    @Test
+    void checksumFailureRequiresConfirmationBeforeTouchingInventory() throws Exception {
+        Files.writeString(saved.getBackupFile().toPath(), "# comment\n", StandardOpenOption.APPEND);
+        assertThat(backups.verifyChecksum(saved)).isFalse();
+        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        var assertions = new MessageAssertions(messages);
+        assertions.assertMessage(owner, messages.key("backup.message.checksum_failed"));
+        assertions.assertMessage(owner, messages.key("backup.message.checksum_hint"));
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        assertThat(top().getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+
+        click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+        assertions.assertMessage(owner, messages.key("backup.message.force_restored"));
+    }
+
+    private Inventory top() {
+        return owner.getOpenInventory().getTopInventory();
+    }
+
+    private InventoryClickEvent click(int slot, ClickType type, InventoryAction action) {
+        var event = new InventoryClickEvent(owner.getOpenInventory(), InventoryType.SlotType.CONTAINER,
+            slot, type, action, type == ClickType.NUMBER_KEY ? 0 : -1);
+        Bukkit.getPluginManager().callEvent(event);
+        return event;
+    }
+}

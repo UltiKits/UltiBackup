@@ -2,150 +2,88 @@ package com.ultikits.plugins.backup.gui;
 
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
+import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.abstracts.gui.BaseConfirmationPage;
-import com.ultikits.ultitools.entities.Colors;
-import com.ultikits.ultitools.utils.XVersionUtils;
-
-import mc.obliviate.inventory.Icon;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridItem;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.GridSlot;
+import com.ultikits.ultitools.ui.UiService;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryOpenEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Force restore confirmation page using BaseConfirmationPage.
- * Shows warning about corrupted backup and requires user confirmation.
- * <p>
- * 强制恢复确认页面，使用 BaseConfirmationPage。
- * 显示损坏备份的警告并要求用户确认。
- *
- * @author wisdomme
- * @version 2.0.0
- */
-public class ForceRestoreConfirmPage extends BaseConfirmationPage {
+@Service
+public class ForceRestoreConfirmPage {
+    @Autowired private UltiToolsPlugin plugin;
+    @Autowired private BackupService backupService;
+    @Autowired private UiService ui;
+    @Autowired private Messages messages;
 
-    private final UltiToolsPlugin plugin;
-    private final BackupMetadata metadata;
-    private final BackupService backupService;
-    private final Player target;
-
-    public ForceRestoreConfirmPage(UltiToolsPlugin plugin, Player viewer, BackupMetadata metadata,
-            BackupService backupService, Player target) {
-        super(viewer, "force_restore_confirm",
-            plugin.i18n("backup.confirm.title"), 3);
-        this.plugin = plugin;
-        this.metadata = metadata;
-        this.backupService = backupService;
-        this.target = target;
-    }
-
-    /**
-     * Open the confirmation page.
-     * <p>
-     * 打开确认页面。
-     */
-    public static void open(UltiToolsPlugin plugin, Player viewer, BackupMetadata metadata, BackupService backupService) {
-        Player target = Bukkit.getPlayer(java.util.UUID.fromString(metadata.getPlayerUuid()));
+    public GridSession open(Player viewer, BackupMetadata row) {
+        Player target = Bukkit.getPlayer(UUID.fromString(row.getPlayerUuid()));
         if (target == null) {
-            viewer.sendMessage(plugin.i18n("backup.message.player_offline")
-                .replace("{PLAYER}", metadata.getPlayerName()));
-            return;
+            send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
+            return null;
         }
-
-        new ForceRestoreConfirmPage(plugin, viewer, metadata, backupService, target).open();
-    }
-    
-    @Override
-    protected void setupDialogContent(InventoryOpenEvent event) {
-        // Warning icon in the center
-        ItemStack warningItem = new ItemStack(Material.BARRIER);
-        ItemMeta meta = warningItem.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + 
-                i18n("backup.confirm.warning_title"));
-            
-            List<String> lore = new ArrayList<>();
-            lore.add("");
-            lore.add(ChatColor.YELLOW + i18n("backup.confirm.warning_line1"));
-            lore.add(ChatColor.YELLOW + i18n("backup.confirm.warning_line2"));
-            lore.add("");
-            lore.add(ChatColor.GRAY + i18n("backup.confirm.backup_info"));
-            lore.add(ChatColor.WHITE + "  " + i18n("backup.confirm.backup_time")
-                .replace("{TIME}", metadata.getFormattedTime()));
-            lore.add(ChatColor.WHITE + "  " + i18n("backup.confirm.backup_player")
-                .replace("{PLAYER}", metadata.getPlayerName()));
-            lore.add("");
-            lore.add(ChatColor.RED + i18n("backup.confirm.risk_warning"));
-            
-            meta.setLore(lore);
-            warningItem.setItemMeta(meta);
-        }
-        
-        // Place warning in center of first row
-        addItem(4, new Icon(warningItem));
-    }
-    
-    @Override
-    protected void onConfirm(InventoryClickEvent event) {
-        Player viewer = (Player) event.getWhoClicked();
-        
-        // Perform force restore
-        BackupService.RestoreResult result = backupService.forceRestore(target, metadata);
-        
-        switch (result) {
-            case SUCCESS:
-                viewer.sendMessage(i18n("backup.message.force_restored"));
-                if (!viewer.equals(target)) {
-                    target.sendMessage(i18n("backup.message.restored_by_admin")
-                        .replace("{ADMIN}", viewer.getName()));
+        AtomicBoolean answered = new AtomicBoolean();
+        Grid.Builder grid = Grid.builder(message("backup.confirm.title"), 3);
+        grid.set(GridSlot.of(0, 4), GridItem.of(ItemSpec.builder(Material.BARRIER)
+            .name(message("backup.confirm.warning_title"))
+            .lore(List.of(Text.plain(""), message("backup.confirm.warning_line1"),
+                message("backup.confirm.warning_line2"), Text.plain(""), message("backup.confirm.backup_info"),
+                message("backup.confirm.backup_time", Arg.string("time", row.getFormattedTime())),
+                message("backup.confirm.backup_player", Arg.string("player", row.getPlayerName())),
+                Text.plain(""), message("backup.confirm.risk_warning")))
+            .build()));
+        grid.set(2, 3, ItemSpec.builder(Material.RED_STAINED_GLASS_PANE)
+            .name(message("backup.confirm.button_cancel")).build(), click -> {
+                if (answered.compareAndSet(false, true)) {
+                    send(click.viewer(), "backup.message.restore_cancelled");
+                    click.session().close();
                 }
-                plugin.getLogger().warn(i18n("backup.log.force_restored")
-                    .replace("{ADMIN}", viewer.getName())
-                    .replace("{ID}", String.valueOf(metadata.getId()))
-                    .replace("{PLAYER}", target.getName()));
-                break;
-                
-            case LOAD_FAILED:
-                viewer.sendMessage(i18n("backup.message.load_failed"));
-                break;
-                
-            case RESTORE_FAILED:
-                viewer.sendMessage(i18n("backup.message.restore_failed"));
-                break;
-                
-            default:
-                viewer.sendMessage(i18n("backup.message.restore_failed"));
+            });
+        grid.set(2, 5, ItemSpec.builder(Material.GREEN_STAINED_GLASS_PANE)
+            .name(message("backup.confirm.button_confirm")).build(), click -> {
+                if (answered.compareAndSet(false, true)) {
+                    restore(click.viewer(), target, row);
+                    click.session().close();
+                }
+            });
+        return ui.show(viewer, grid.build());
+    }
+
+    private void restore(Player viewer, Player target, BackupMetadata row) {
+        switch (backupService.forceRestore(target, row)) {
+            case SUCCESS -> {
+                send(viewer, "backup.message.force_restored");
+                if (!viewer.equals(target)) {
+                    send(target, "backup.message.restored_by_admin", Arg.string("admin", viewer.getName()));
+                }
+                plugin.getLogger().warn(ConsoleText.render(messages, "backup.log.force_restored",
+                    Arg.string("admin", viewer.getName()), Arg.string("id", String.valueOf(row.getId())),
+                    Arg.string("player", target.getName())));
+            }
+            case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
+            default -> send(viewer, "backup.message.restore_failed");
         }
     }
-    
-    @Override
-    protected void onCancel(InventoryClickEvent event) {
-        Player viewer = (Player) event.getWhoClicked();
-        viewer.sendMessage(i18n("backup.message.restore_cancelled"));
+
+    private Text message(String path, Arg... arguments) {
+        return Text.of(messages.key(path), arguments);
     }
-    
-    @Override
-    protected String getOkButtonName() {
-        return i18n("backup.confirm.button_confirm");
-    }
-    
-    @Override
-    protected String getCancelButtonName() {
-        return i18n("backup.confirm.button_cancel");
-    }
-    
-    /**
-     * Get i18n message.
-     */
-    private String i18n(String key) {
-        return plugin.i18n(key);
+
+    private void send(Player viewer, String path, Arg... arguments) {
+        messages.send(viewer, messages.key(path), arguments);
     }
 }
