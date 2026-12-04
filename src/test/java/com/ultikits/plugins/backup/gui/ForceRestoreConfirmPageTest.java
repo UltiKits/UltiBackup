@@ -1,342 +1,242 @@
 package com.ultikits.plugins.backup.gui;
 
-import com.ultikits.plugins.backup.UltiBackupTestHelper;
+import com.ultikits.plugins.backup.BackupTestLog;
+import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-
-import org.bukkit.Bukkit;
+import com.ultikits.plugins.backup.service.BackupService.RestoreResult;
+import com.ultikits.plugins.backup.text.ConsoleText;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.item.ItemRenderer;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.GridSlot;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryView;
-import org.junit.jupiter.api.*;
-import org.mockito.MockedStatic;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
+import java.util.Locale;
 import java.util.UUID;
+import java.util.logging.Level;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Tests for ForceRestoreConfirmPage.
- * <p>
- * Since ForceRestoreConfirmPage extends BaseConfirmationPage (ObliviateInv framework),
- * the constructor calls super() which stores fields but does not do Bukkit I/O.
- * We test onConfirm, onCancel, getOkButtonName, getCancelButtonName, setupDialogContent,
- * and the static open() method via reflection/direct invocation.
- */
-@DisplayName("ForceRestoreConfirmPage Tests")
+@UltiToolsTest(value = UltiBackup.class, config =
+    @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class ForceRestoreConfirmPageTest {
+    @Autowired private ForceRestoreConfirmPage confirmation;
+    @Autowired private BackupService service;
+    @Autowired private Messages messages;
+    @Autowired private ItemRenderer renderer;
+    private TestStorage fixture;
+    private ServerMock server;
+    private TestTime time;
+    private PlayerMock viewer;
+    private PlayerMock target;
+    private BackupMetadata row;
 
-    private UltiToolsPlugin plugin;
-    private BackupService backupService;
-    private Player viewer;
-    private Player target;
-    private BackupMetadata metadata;
-    private UUID targetUuid;
+    @ConfigureTestBeans
+    static void replaceStorage(BeanOverrides beans) {
+        beans.replace(UltiBackup.class, BackupService.class, new TestStorage());
+    }
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiBackupTestHelper.setUp();
-        plugin = UltiBackupTestHelper.getMockPlugin();
-        backupService = mock(BackupService.class);
+    void setUp(ServerMock mockServer) {
+        fixture = (TestStorage) service;
+        fixture.result = RestoreResult.SUCCESS;
+        fixture.restoredTo = null;
+        fixture.restored = null;
+        server = mockServer;
+        time = new TestTime(server);
+        viewer = player("Admin");
+        target = player("Target");
+        row = rowFor(target);
+        drain(viewer);
+        drain(target);
+    }
 
-        targetUuid = UUID.randomUUID();
-        viewer = UltiBackupTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-        target = UltiBackupTestHelper.createMockPlayer("Target", targetUuid);
+    @Test
+    void successResult() {
+        GridSession session = open(row);
+        click(23);
+        assertThat(fixture.restoredTo).isSameAs(target);
+        assertThat(fixture.restored).isSameAs(row);
+        assertThat(session.isOpen()).isFalse();
+        assertMessage(viewer, "backup.message.force_restored");
+    }
 
-        metadata = BackupMetadata.builder()
-                .playerUuid(targetUuid.toString())
-                .playerName("Target")
-                .backupTime(1700000000000L)
-                .backupReason("MANUAL")
-                .worldName("world")
-                .locationX(0)
-                .locationY(64)
-                .locationZ(0)
-                .expLevel(15)
-                .build();
+    @Test
+    void successNotifiesTarget() {
+        open(row);
+        click(23);
+        assertMessage(target, "backup.message.restored_by_admin", Arg.string("admin", "Admin"));
+    }
+
+    @Test
+    void successSamePersonDoesNotNotifyTwice() {
+        open(rowFor(viewer));
+        click(23);
+        assertThat(fixture.restoredTo).isSameAs(viewer);
+        assertMessage(viewer, "backup.message.force_restored");
+        assertThat(viewer.nextComponentMessage()).isNull();
+    }
+
+    @Test
+    void logsWarning() {
+        try (var log = new BackupTestLog()) {
+            open(row);
+            click(23);
+            assertThat(log.messages(Level.WARNING)).containsExactly(ConsoleText.render(messages,
+                "backup.log.force_restored", Arg.string("admin", "Admin"), Arg.string("id", row.getId()),
+                Arg.string("player", "Target")));
+        }
+    }
+
+    @Test
+    void logsWarningWithPlaceholdersFilled() {
+        try (var log = new BackupTestLog()) {
+            open(row);
+            click(23);
+            assertThat(log.messages(Level.WARNING))
+                .containsExactly("Player Admin force-restored corrupted backup force-restore-id to Target");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LOAD_FAILED,load_failed", "RESTORE_FAILED,restore_failed", "NOT_FOUND,restore_failed",
+        "CHECKSUM_FAILED,restore_failed"})
+    void failureSendsItsMessageAndDoesNotReportSuccess(RestoreResult result, String suffix) {
+        fixture.result = result;
+        try (var log = new BackupTestLog()) {
+            GridSession session = open(row);
+            click(23);
+            assertMessage(viewer, "backup.message." + suffix);
+            assertThat(viewer.nextComponentMessage()).isNull();
+            assertThat(target.nextComponentMessage()).isNull();
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+            assertThat(session.isOpen()).isFalse();
+        }
+    }
+
+    @Test
+    void sendsCancelledMessageWithoutRestoring() {
+        GridSession session = open(row);
+        click(21);
+        assertThat(fixture.restored).isNull();
+        assertThat(session.isOpen()).isFalse();
+        assertMessage(viewer, "backup.message.restore_cancelled");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"23,button_confirm,Confirm Force Restore", "21,button_cancel,Cancel"})
+    void buttonNames(int slot, String suffix, String label) {
+        var icon = open(row).current().item(GridSlot.ofIndex(slot)).orElseThrow().icon();
+        assertThat(icon.name()).isEqualTo(Text.of(messages.key("backup.confirm." + suffix)));
+        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo(label);
+    }
+
+    @Test
+    void targetOffline() {
+        row.setPlayerUuid(UUID.randomUUID().toString());
+        assertThat(confirmation.open(viewer, row)).isNull();
+        time.advanceTicks(1);
+        assertThat(viewer.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
+        assertMessage(viewer, "backup.message.player_offline", Arg.string("player", "Target"));
+    }
+
+    @Test
+    void displaysWarningAndBackupDetails() {
+        var icon = open(row).current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
+        var displayed = renderer.render(icon, viewer);
+        assertThat(displayed.getType()).isEqualTo(Material.BARRIER);
+        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo("Warning: Backup Corrupted");
+        assertThat(displayed.getData(DataComponentTypes.LORE).lines()).map(this::plain)
+            .contains("Checksum verification failed for this backup", "  Time: " + row.getFormattedTime(),
+                "  Player: Target", "Force restore may result in item loss or corruption!");
+    }
+
+    @Test
+    void opensConfirmationForTheViewer() {
+        var session = open(row);
+        assertThat(session.viewer()).isSameAs(viewer);
+        assertThat(session.isOpen()).isTrue();
+        assertThat(viewer.getOpenInventory().getTopInventory().getSize()).isEqualTo(27);
+        assertThat(session.current().title()).isEqualTo(Text.of(messages.key("backup.confirm.title")));
+        assertThat(fixture.restored).isNull();
+    }
+
+    private PlayerMock player(String name) {
+        var player = server.addPlayer(name);
+        player.setLocale(Locale.ENGLISH);
+        return player;
+    }
+
+    private void drain(PlayerMock player) {
+        while (player.nextComponentMessage() != null) {
+            continue;
+        }
+    }
+
+    private BackupMetadata rowFor(Player player) {
+        var metadata = BackupMetadata.builder().playerName(player.getName())
+            .playerUuid(player.getUniqueId().toString()).backupTime(1700000000000L).build();
         metadata.setId("force-restore-id");
+        return metadata;
     }
 
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiBackupTestHelper.tearDown();
+    private GridSession open(BackupMetadata metadata) {
+        var session = confirmation.open(viewer, metadata);
+        assertThat(session).isNotNull();
+        time.advanceTicks(1);
+        return session;
     }
 
-    // ==================== onConfirm ====================
-
-    @Nested
-    @DisplayName("onConfirm")
-    class OnConfirm {
-
-        @Test
-        @DisplayName("Should send force_restored message on SUCCESS")
-        void successResult() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.SUCCESS);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(viewer).sendMessage("backup.message.force_restored");
-        }
-
-        @Test
-        @DisplayName("Should notify target when different from viewer on SUCCESS")
-        void successNotifiesTarget() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.SUCCESS);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(target).sendMessage(argThat(
-                    (String msg) -> msg.contains("restored_by_admin")));
-        }
-
-        @Test
-        @DisplayName("Should not notify target when same as viewer on SUCCESS")
-        void successSamePerson() {
-            // Use target as both viewer and target
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, target, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.SUCCESS);
-
-            InventoryClickEvent event = createClickEvent(target);
-            page.onConfirm(event);
-
-            verify(target).sendMessage("backup.message.force_restored");
-            // Should not send restored_by_admin since viewer == target
-            verify(target, never()).sendMessage(argThat(
-                    (String msg) -> msg.contains("restored_by_admin")));
-        }
-
-        @Test
-        @DisplayName("Should log warning on successful force restore")
-        void logsWarning() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.SUCCESS);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(UltiBackupTestHelper.getMockLogger()).warn("backup.log.force_restored");
-        }
-
-        @Test
-        @DisplayName("Should fill the warning's placeholders from the language file's line")
-        void logsWarningWithPlaceholdersFilled() {
-            when(plugin.i18n("backup.log.force_restored")).thenReturn("{ADMIN}|{ID}|{PLAYER}");
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.SUCCESS);
-
-            page.onConfirm(createClickEvent(viewer));
-
-            verify(UltiBackupTestHelper.getMockLogger()).warn("Admin|force-restore-id|Target");
-        }
-
-        @Test
-        @DisplayName("Should send load_failed on LOAD_FAILED result")
-        void loadFailed() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.LOAD_FAILED);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(viewer).sendMessage("backup.message.load_failed");
-        }
-
-        @Test
-        @DisplayName("Should send restore_failed on RESTORE_FAILED result")
-        void restoreFailed() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.RESTORE_FAILED);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(viewer).sendMessage("backup.message.restore_failed");
-        }
-
-        @Test
-        @DisplayName("Should send restore_failed on unexpected result (default case)")
-        void defaultResult() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.NOT_FOUND);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(viewer).sendMessage("backup.message.restore_failed");
-        }
-
-        @Test
-        @DisplayName("Should send restore_failed on CHECKSUM_FAILED result (default case)")
-        void checksumFailedDefault() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            when(backupService.forceRestore(target, metadata))
-                    .thenReturn(BackupService.RestoreResult.CHECKSUM_FAILED);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onConfirm(event);
-
-            verify(viewer).sendMessage("backup.message.restore_failed");
-        }
+    private void click(int slot) {
+        var event = new InventoryClickEvent(viewer.getOpenInventory(), InventoryType.SlotType.CONTAINER,
+            slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        server.getPluginManager().callEvent(event);
+        assertThat(event.isCancelled()).isTrue();
+        time.advanceTicks(2);
     }
 
-    // ==================== onCancel ====================
-
-    @Nested
-    @DisplayName("onCancel")
-    class OnCancel {
-
-        @Test
-        @DisplayName("Should send restore_cancelled message")
-        void sendsCancelledMessage() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            InventoryClickEvent event = createClickEvent(viewer);
-            page.onCancel(event);
-
-            verify(viewer).sendMessage("backup.message.restore_cancelled");
-        }
+    private void assertMessage(PlayerMock player, String path, Arg... arguments) {
+        new MessageAssertions(messages).assertMessage(player, messages.key(path), arguments);
     }
 
-    // ==================== Button Names ====================
-
-    @Nested
-    @DisplayName("Button Names")
-    class ButtonNames {
-
-        @Test
-        @DisplayName("Should return i18n key for OK button")
-        void okButtonName() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            String name = page.getOkButtonName();
-
-            assertThat(name).isEqualTo("backup.confirm.button_confirm");
-        }
-
-        @Test
-        @DisplayName("Should return i18n key for Cancel button")
-        void cancelButtonName() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            String name = page.getCancelButtonName();
-
-            assertThat(name).isEqualTo("backup.confirm.button_cancel");
-        }
+    private String plain(net.kyori.adventure.text.Component component) {
+        return PlainTextComponentSerializer.plainText().serialize(component);
     }
 
-    // ==================== Static open() Method ====================
+    private static final class TestStorage extends BackupService {
+        private RestoreResult result;
+        private Player restoredTo;
+        private BackupMetadata restored;
 
-    @Nested
-    @DisplayName("Static open() Method")
-    class StaticOpen {
-
-        @Test
-        @DisplayName("Should send player_offline when target is null")
-        void targetOffline() {
-            try (MockedStatic<Bukkit> bukkitMock = mockStatic(Bukkit.class)) {
-                bukkitMock.when(() -> Bukkit.getPlayer(targetUuid)).thenReturn(null);
-
-                ForceRestoreConfirmPage.open(plugin, viewer, metadata, backupService);
-            }
-
-            verify(viewer).sendMessage(argThat(
-                    (String msg) -> msg.contains("player_offline")));
+        @Override
+        public RestoreResult forceRestore(Player player, BackupMetadata metadata) {
+            restoredTo = player;
+            restored = metadata;
+            return result;
         }
-    }
-
-    // ==================== setupDialogContent ====================
-
-    @Nested
-    @DisplayName("setupDialogContent")
-    class SetupDialogContent {
-
-        @Test
-        @DisplayName("Should not throw when called with mock event")
-        void doesNotThrow() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            // setupDialogContent creates ItemStack and calls addItem
-            // This would NPE without Bukkit mocking for ItemMeta, but
-            // the test verifies the method can be invoked
-            assertThatCode(() -> {
-                try {
-                    page.setupDialogContent(null);
-                } catch (NullPointerException e) {
-                    // Expected because ItemStack.getItemMeta() needs Bukkit server
-                    // But we've validated the method is reachable
-                }
-            }).doesNotThrowAnyException();
-        }
-    }
-
-    // ==================== Constructor ====================
-
-    @Nested
-    @DisplayName("Constructor")
-    class Constructor {
-
-        @Test
-        @DisplayName("Should create instance with all fields")
-        void createsInstance() {
-            ForceRestoreConfirmPage page = new ForceRestoreConfirmPage(
-                    plugin, viewer, metadata, backupService, target);
-
-            // Just verify the constructor doesn't throw
-            assertThat(page).isNotNull();
-        }
-    }
-
-    // --- Helper ---
-
-    private InventoryClickEvent createClickEvent(Player whoClicked) {
-        Inventory inventory = mock(Inventory.class);
-        InventoryView view = mock(InventoryView.class);
-        when(view.getTopInventory()).thenReturn(inventory);
-        when(view.getPlayer()).thenReturn(whoClicked);
-
-        return new InventoryClickEvent(
-                view, InventoryType.SlotType.CONTAINER, 5,
-                ClickType.LEFT, InventoryAction.PICKUP_ALL);
     }
 }

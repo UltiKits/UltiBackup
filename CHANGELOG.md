@@ -5,6 +5,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [3.0.0-SNAPSHOT]
+
+### Changed
+
+- Require UltiTools-API 7.1.0 (`api-version: 710`), Paper 26.3, and Java 25. Archive the backup directory and metadata database before upgrading: 6.x cannot restore items saved on the newer server.
+- Switch to MiniMessage catalogues for English and Simplified Chinese. `language: auto` uses each player's client language; `fallback-language` controls console text. Copy customized legacy `lang/` entries to `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` using the [key and placeholder mapping](docs/migration-6x-to-7x.md), then run `/ul reload UltiBackup`. Old overrides are not imported.
+- Backup screens use the framework's Grid controls. The lower inventory can be rearranged, but backup icons and preview copies cannot be taken. On icons, double-click is ignored and a second left-click on the same slot within 250 ms is suppressed. Closing the screen before the next UI tick discards its pending click action.
+- A player-only subcommand run from the console now receives the framework's `Incorrect argument for command` reply. The bare `/backup` reply remains `This command can only be performed in GAME!`.
+
+### Fixed
+
+- Fix a 6.x defect that let a second backup for the same player in the same millisecond overwrite the first. Colliding backups use separate files; when the retention limit is reached, the newer backup wins a timestamp tie. Existing files, backup timestamps, YAML, checksums, and database columns are unchanged.
+- 修复 6.x 中同一玩家在同一毫秒创建第二份备份会覆盖第一份的问题。撞名时分别保存；达到保留上限时，同毫秒优先保留较新的一份。既有文件、备份时间、YAML、校验方式和数据库列不变。
+
 ## [2.0.0] - 2026-10-21
 
 ### Changed

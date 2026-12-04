@@ -1,350 +1,340 @@
 package com.ultikits.plugins.backup.gui;
 
-import com.ultikits.plugins.backup.UltiBackupTestHelper;
+import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
-import com.ultikits.plugins.backup.listener.BackupListener;
 import com.ultikits.plugins.backup.service.BackupService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.entities.Colors;
-import com.ultikits.ultitools.utils.XVersionUtils;
-
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.GridSlot;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.Server;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.ItemFactory;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.junit.jupiter.api.*;
-import org.mockito.MockedStatic;
+import org.bukkit.event.inventory.InventoryType;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.IntStream;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("BackupGUI Tests")
+@UltiToolsTest(value = UltiBackup.class, config =
+    @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupGUITest {
+    @Autowired private BackupService storage;
+    @Autowired private BackupGUI browser;
+    @Autowired private Messages messages;
+    private TestStorage fixture;
+    private ServerMock server;
+    private PlayerMock viewer;
+    private TestTime time;
+    private GridSession session;
 
-    private UltiToolsPlugin plugin;
-    private BackupService backupService;
-    private Player viewer;
-    private UUID targetUuid;
-    private MockedStatic<Bukkit> bukkitMock;
-    private MockedStatic<XVersionUtils> xVersionMock;
+    @ConfigureTestBeans
+    static void replaceStorage(BeanOverrides beans) {
+        beans.replace(UltiBackup.class, BackupService.class, new TestStorage());
+    }
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiBackupTestHelper.setUp();
-        plugin = UltiBackupTestHelper.getMockPlugin();
-
-        backupService = mock(BackupService.class);
-        targetUuid = UUID.randomUUID();
-        viewer = UltiBackupTestHelper.createMockPlayer("Viewer", UUID.randomUUID());
-
-        // Mock ItemMeta for ItemStack operations
-        ItemMeta itemMeta = mock(ItemMeta.class);
-        ItemFactory itemFactory = mock(ItemFactory.class);
-        lenient().when(itemFactory.getItemMeta(any(Material.class))).thenReturn(itemMeta);
-
-        // CALLS_REAL_METHODS, not the default RETURNS_DEFAULTS: production code (BackupGUI)
-        // constructs real, registry-backed ItemStacks, and populating that registry calls back
-        // into Bukkit's OWN static methods. Measured chain for `new ItemStack(Material.CHEST)`
-        // against paper-api 1.21.11-R0.1-SNAPSHOT and mockbukkit-v1.21 4.101.0:
-        //     ItemStack.of -> Material.asItemType() -> the memoized itemType supplier ->
-        //     Registry.ITEM.get(key) -> MockBukkit's RegistryMock.loadIfEmpty ->
-        //     ItemTypeMock.from -> BlockStateMetaMock.<clinit> -> MaterialTags.<clinit>, which
-        //     reads org.bukkit.Tag.BEDS -- and org.bukkit.Tag's own <clinit> is what calls
-        //     Bukkit.getTag.
-        // A MockedStatic intercepts every call to the mocked class regardless of caller, so
-        // under the default answer Bukkit.getTag returns null, MaterialTags.replacedBy's
-        // Objects.requireNonNull throws, and MockBukkit rethrows it as
-        // IncompatiblePaperVersionException("Version Mismatch!") -- even though MockBukkit.mock()
-        // above set a live server. CALLS_REAL_METHODS lets every unstubbed method fall through
-        // to the real Bukkit class body, which reads the live server field.
-        // Note the Tag hop happens inside MockBukkit's registry population, not inside Material's
-        // own static init: Material references neither Bukkit.getTag nor org.bukkit.Tag.
-        bukkitMock = mockStatic(Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS);
-        bukkitMock.when(() -> Bukkit.createInventory(any(InventoryHolder.class), eq(54), anyString()))
-                .thenAnswer(inv -> {
-                    Inventory mockInv = mock(Inventory.class);
-                    when(mockInv.getHolder()).thenReturn(inv.getArgument(0));
-                    return mockInv;
-                });
-        bukkitMock.when(Bukkit::getItemFactory).thenReturn(itemFactory);
-
-        // Mock XVersionUtils for cross-version glass panes
-        xVersionMock = mockStatic(XVersionUtils.class);
-        // The filler icon must be a mock, not a real ItemStack. This stub is assembled while the
-        // Bukkit static mock above is still open, so a real `new ItemStack(Material.GLASS_PANE)`
-        // would be constructed between when(...) and .thenReturn(...) and its own Bukkit call
-        // would be intercepted mid-stubbing, which Mockito reports as UnfinishedStubbingException.
-        // Measured: swapping this back to a real ItemStack errors all 12 tests in this class
-        // (and all 29 in BackupPreviewGUITest), every one an UnfinishedStubbingException.
-        // Nothing is lost by mocking it --
-        // the stub's return value is never asserted on, and XVersionUtils.getColoredPlaneGlass's
-        // production implementation is mocked away here regardless.
-        xVersionMock.when(() -> XVersionUtils.getColoredPlaneGlass(any(Colors.class)))
-                .thenReturn(mock(ItemStack.class));
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        xVersionMock.close();
-        bukkitMock.close();
-        UltiBackupTestHelper.tearDown();
-    }
-
-    // ==================== Pagination ====================
-
-    @Nested
-    @DisplayName("Pagination")
-    class Pagination {
-
-        @Test
-        @DisplayName("Should start on page 0")
-        void startsAtPageZero() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(5));
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            assertThat(gui.getBackupAtSlot(0)).isNotNull();
-        }
-
-        @Test
-        @DisplayName("Should not go to previous page when on first page")
-        void noPreviousOnFirst() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(5));
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-            gui.previousPage();
-
-            assertThat(gui.getBackupAtSlot(0)).isNotNull();
-        }
-
-        @Test
-        @DisplayName("Should not go past last page when all fit on one page")
-        void noPastLastPage() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(10));
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-            gui.nextPage();
-
-            // Still on page 0
-            assertThat(gui.getBackupAtSlot(0)).isNotNull();
-        }
-
-        @Test
-        @DisplayName("Should navigate forward when more than one page")
-        void navigateForward() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(50));
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-            gui.nextPage();
-
-            BackupMetadata slotItem = gui.getBackupAtSlot(0);
-            assertThat(slotItem).isNotNull();
-            assertThat(slotItem.getBackupTime()).isEqualTo(1045L);
-        }
-
-        @Test
-        @DisplayName("Should navigate back after forward")
-        void navigateBack() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(50));
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-            gui.nextPage();
-            gui.previousPage();
-
-            BackupMetadata slotItem = gui.getBackupAtSlot(0);
-            assertThat(slotItem.getBackupTime()).isEqualTo(1000L);
+    void setUp(ServerMock mockServer) {
+        fixture = (TestStorage) storage;
+        fixture.rows = List.of();
+        fixture.afterCreate = List.of();
+        fixture.afterDelete = List.of();
+        fixture.requestedPlayer = null;
+        fixture.createdFor = null;
+        fixture.createdReason = null;
+        fixture.creations = 0;
+        fixture.restored = null;
+        server = mockServer;
+        viewer = server.addPlayer("Viewer");
+        time = new TestTime(server);
+        while (viewer.nextComponentMessage() != null) {
+            continue;
         }
     }
 
-    // ==================== getBackupAtSlot ====================
-
-    @Nested
-    @DisplayName("getBackupAtSlot")
-    class GetBackupAtSlot {
-
-        @Test
-        @DisplayName("Should return null for negative slot")
-        void negativeSlot() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(5));
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            assertThat(gui.getBackupAtSlot(-1)).isNull();
-        }
-
-        @Test
-        @DisplayName("Should return null for slot >= 45")
-        void slotBeyondItemArea() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(5));
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            assertThat(gui.getBackupAtSlot(45)).isNull();
-        }
-
-        @Test
-        @DisplayName("Should return null for slot beyond backup count")
-        void slotBeyondCount() {
-            when(backupService.getBackups(targetUuid)).thenReturn(createBackupList(3));
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            assertThat(gui.getBackupAtSlot(3)).isNull();
-            assertThat(gui.getBackupAtSlot(10)).isNull();
-        }
-
-        @Test
-        @DisplayName("Should return correct backup at valid slot")
-        void validSlot() {
-            List<BackupMetadata> backups = createBackupList(5);
-            when(backupService.getBackups(targetUuid)).thenReturn(backups);
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            assertThat(gui.getBackupAtSlot(2)).isSameAs(backups.get(2));
-        }
+    @Test
+    void startsAtPageZero() {
+        open(rows(5));
+        assertRow(0, fixture.rows.getFirst());
+        assertPage(1, 1);
     }
 
-    // ==================== Refresh ====================
-
-    @Nested
-    @DisplayName("Refresh")
-    class Refresh {
-
-        @Test
-        @DisplayName("Should show the first backup after clicking create in an empty browser")
-        void createsFirstBackupFromEmptyBrowser() throws Exception {
-            BackupMetadata created = createBackupList(1).get(0);
-            when(backupService.getBackups(targetUuid))
-                    .thenReturn(Collections.emptyList())
-                    .thenReturn(Collections.singletonList(created));
-            when(viewer.getUniqueId()).thenReturn(targetUuid);
-            when(viewer.hasPermission("ultibackup.admin")).thenReturn(false);
-            bukkitMock.when(() -> Bukkit.getPlayer(targetUuid)).thenReturn(viewer);
-            when(backupService.createBackup(viewer, "MANUAL")).thenReturn(created);
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-            assertThat(gui.getBackupAtSlot(0)).isNull();
-
-            BackupListener listener = new BackupListener();
-            UltiBackupTestHelper.setField(listener, "plugin", plugin);
-            UltiBackupTestHelper.setField(listener, "backupService", backupService);
-            InventoryClickEvent event = mock(InventoryClickEvent.class);
-            when(event.getInventory()).thenReturn(gui.getInventory());
-            when(event.getWhoClicked()).thenReturn(viewer);
-            when(event.getRawSlot()).thenReturn(47);
-
-            listener.onBackupGUIClick(event);
-
-            verify(event).setCancelled(true);
-            verify(backupService).createBackup(viewer, "MANUAL");
-            verify(viewer).sendMessage("backup.message.created");
-            assertThat(gui.getBackupAtSlot(0)).isSameAs(created);
-            verify(gui.getInventory()).setItem(eq(0), argThat(item -> item.getType() == Material.CHEST));
-        }
-
-        @Test
-        @DisplayName("Should refresh repeatedly when service results are immutable")
-        void refreshesImmutableResults() {
-            List<BackupMetadata> original = Collections.unmodifiableList(createBackupList(2));
-            BackupMetadata replacement = createBackupList(1).get(0);
-            when(backupService.getBackups(targetUuid))
-                    .thenReturn(original)
-                    .thenReturn(Collections.singletonList(replacement))
-                    .thenReturn(Collections.emptyList());
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            gui.refresh();
-            assertThat(gui.getBackupAtSlot(0)).isSameAs(replacement);
-            assertThat(gui.getBackupAtSlot(1)).isNull();
-            gui.refresh();
-            assertThat(gui.getBackupAtSlot(0)).isNull();
-            assertThat(original).hasSize(2);
-        }
-
-        @Test
-        @DisplayName("Should not clear a service-owned list reused on refresh")
-        void preservesServiceOwnedList() {
-            List<BackupMetadata> serviceBackups = createBackupList(2);
-            BackupMetadata first = serviceBackups.get(0);
-            when(backupService.getBackups(targetUuid)).thenReturn(serviceBackups);
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            gui.refresh();
-
-            assertThat(serviceBackups).hasSize(2);
-            assertThat(gui.getBackupAtSlot(0)).isSameAs(first);
-            assertThat(gui.getBackupAtSlot(1)).isSameAs(serviceBackups.get(1));
-        }
-
-        @Test
-        @DisplayName("Should reload backups from service on refresh")
-        void reloadsBackups() {
-            when(backupService.getBackups(targetUuid))
-                    .thenReturn(createBackupList(3))
-                    .thenReturn(createBackupList(5));
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-            assertThat(gui.getBackupAtSlot(4)).isNull();
-
-            gui.refresh();
-            assertThat(gui.getBackupAtSlot(4)).isNotNull();
-        }
+    @Test
+    void noPreviousOnFirst() {
+        open(rows(50));
+        click(45);
+        assertRow(0, fixture.rows.getFirst());
+        assertPage(1, 2);
     }
 
-    // ==================== Properties ====================
-
-    @Nested
-    @DisplayName("Properties")
-    class Properties {
-
-        @Test
-        @DisplayName("Should expose viewer, target UUID, target name, service")
-        void properties() {
-            when(backupService.getBackups(targetUuid)).thenReturn(Collections.emptyList());
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "TargetName");
-
-            assertThat(gui.getViewer()).isSameAs(viewer);
-            assertThat(gui.getTargetUuid()).isEqualTo(targetUuid);
-            assertThat(gui.getTargetName()).isEqualTo("TargetName");
-            assertThat(gui.getBackupService()).isSameAs(backupService);
-        }
-
-        @Test
-        @DisplayName("Should implement InventoryHolder")
-        void inventoryHolder() {
-            when(backupService.getBackups(targetUuid)).thenReturn(Collections.emptyList());
-
-            BackupGUI gui = new BackupGUI(plugin, backupService, viewer, targetUuid, "Target");
-
-            assertThat(gui.getInventory()).isNotNull();
-        }
+    @Test
+    void noPastLastPage() {
+        open(rows(10));
+        click(53);
+        assertRow(0, fixture.rows.getFirst());
+        assertPage(1, 1);
     }
 
-    // --- Helpers ---
+    @Test
+    void navigateForward() {
+        open(rows(50));
+        click(53);
+        assertRow(0, fixture.rows.get(45));
+        assertPage(2, 2);
+        assertEmpty(5);
+    }
 
-    private List<BackupMetadata> createBackupList(int count) {
-        List<BackupMetadata> list = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            BackupMetadata m = BackupMetadata.builder()
-                    .playerUuid(targetUuid.toString())
-                    .playerName("Target")
-                    .backupTime(1000L + i)
-                    .backupReason("MANUAL")
-                    .worldName("world")
-                    .locationX(0)
-                    .locationY(64)
-                    .locationZ(0)
-                    .expLevel(10)
-                    .build();
-            m.setId("id-" + i);
-            list.add(m);
+    @Test
+    void navigateBack() {
+        open(rows(50));
+        click(53);
+        click(45);
+        assertRow(0, fixture.rows.getFirst());
+        assertPage(1, 2);
+    }
+
+    @Test
+    void negativeSlotDoesNotSelectABackup() {
+        open(rows(5));
+        click(-999);
+        assertThat(fixture.restored).isNull();
+        assertThat(session.isOpen()).isTrue();
+    }
+
+    @Test
+    void controlsDoNotSelectABackup() {
+        open(rows(50));
+        click(45);
+        assertThat(fixture.restored).isNull();
+        assertThat(session.isOpen()).isTrue();
+    }
+
+    @Test
+    void slotBeyondCount() {
+        open(rows(3));
+        assertEmpty(3);
+        assertEmpty(10);
+        click(3);
+        assertThat(fixture.restored).isNull();
+    }
+
+    @Test
+    void validSlot() {
+        open(rows(5));
+        click(2);
+        assertThat(fixture.restored).isSameAs(fixture.rows.get(2));
+    }
+
+    @Test
+    void createsFirstBackupFromEmptyBrowser() {
+        open(List.of());
+        assertEmpty(0);
+        BackupMetadata created = rows(1).getFirst();
+        fixture.afterCreate = List.of(created);
+
+        assertThat(click(47).isCancelled()).isTrue();
+
+        assertThat(fixture.createdFor).isSameAs(viewer);
+        assertThat(fixture.createdReason).isEqualTo("MANUAL");
+        new MessageAssertions(messages).assertMessage(viewer, messages.key("backup.message.created"));
+        assertRow(0, created);
+        assertThat(viewer.getOpenInventory().getTopInventory().getItem(0).getType()).isEqualTo(Material.CHEST);
+    }
+
+    @Test
+    void repeatedLeftClickIsSuppressedButRightClickStillDispatches() {
+        open(List.of());
+        fireClick(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        fireClick(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        assertThat(fixture.creations).isEqualTo(1);
+
+        click(47, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        assertThat(fixture.creations).isEqualTo(2);
+    }
+
+    @Test
+    void discardsQueuedCreationIfTheViewerClosesBeforeDispatch() {
+        open(List.of());
+        assertThat(fireClick(47, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        viewer.closeInventory();
+        time.advanceTicks(2);
+        assertThat(fixture.creations).isZero();
+        assertThat(viewer.nextComponentMessage()).isNull();
+    }
+
+    @Test
+    void doubleClickDoesNotInvokeTheBackupIcon() {
+        open(rows(1));
+        assertThat(click(0, ClickType.DOUBLE_CLICK, InventoryAction.COLLECT_TO_CURSOR).isCancelled()).isTrue();
+        assertThat(fixture.restored).isNull();
+        assertThat(session.isOpen()).isTrue();
+        click(0);
+        assertThat(fixture.restored).isSameAs(fixture.rows.getFirst());
+    }
+
+    @Test
+    void refreshesImmutableResults() {
+        List<BackupMetadata> original = rows(2);
+        open(original);
+        BackupMetadata replacement = rows(3).getLast();
+        fixture.afterCreate = List.of(replacement);
+        click(47);
+        assertRow(0, replacement);
+        assertEmpty(1);
+        viewer.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.delete", true);
+        click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        assertEmpty(0);
+        assertThat(original).hasSize(2);
+    }
+
+    @Test
+    void preservesServiceOwnedList() {
+        List<BackupMetadata> shared = new ArrayList<>(rows(2));
+        BackupMetadata first = shared.getFirst();
+        BackupMetadata second = shared.getLast();
+        open(shared);
+        fixture.afterCreate = shared;
+        click(47);
+        assertThat(shared).containsExactly(first, second);
+        assertRow(0, first);
+        assertRow(1, second);
+    }
+
+    @Test
+    void reloadsBackups() {
+        open(rows(3));
+        assertEmpty(4);
+        fixture.afterCreate = rows(5);
+        click(47);
+        assertRow(4, fixture.afterCreate.getLast());
+    }
+
+    @Test
+    void browserKeepsViewerTargetAndTitle() {
+        PlayerMock target = server.addPlayer("Target");
+        session = browser.open(viewer, target.getUniqueId(), target.getName());
+        time.advanceTicks(1);
+        assertThat(session.viewer()).isSameAs(viewer);
+        assertThat(fixture.requestedPlayer).isEqualTo(target.getUniqueId());
+        assertThat(session.current().title()).isEqualTo(
+            Text.of(messages.key("backup.gui.title"), Arg.string("player", "Target")));
+    }
+
+    @Test
+    void inventoryHasSixRows() {
+        open(List.of());
+        assertThat(session.current().rows()).isEqualTo(6);
+        assertThat(viewer.getOpenInventory().getTopInventory().getSize()).isEqualTo(54);
+    }
+
+    private void open(List<BackupMetadata> result) {
+        fixture.rows = result;
+        session = browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+        time.advanceTicks(1);
+    }
+
+    private List<BackupMetadata> rows(int count) {
+        return IntStream.range(0, count).mapToObj(index -> BackupMetadata.builder()
+            .playerUuid(viewer.getUniqueId().toString())
+            .playerName(viewer.getName())
+            .backupTime(1000L * (index + 1))
+            .backupReason("MANUAL")
+            .worldName("world")
+            .locationY(64)
+            .expLevel(10)
+            .build()).toList();
+    }
+
+    private InventoryClickEvent click(int slot) {
+        return click(slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+    }
+
+    private InventoryClickEvent click(int slot, ClickType type, InventoryAction action) {
+        var event = fireClick(slot, type, action);
+        time.advanceTicks(2);
+        return event;
+    }
+
+    private InventoryClickEvent fireClick(int slot, ClickType type, InventoryAction action) {
+        var event = new InventoryClickEvent(viewer.getOpenInventory(), InventoryType.SlotType.CONTAINER,
+            slot, type, action);
+        server.getPluginManager().callEvent(event);
+        return event;
+    }
+
+    private void assertRow(int slot, BackupMetadata row) {
+        var icon = session.current().item(GridSlot.ofIndex(slot)).orElseThrow().icon();
+        assertThat(icon.itemType()).isEqualTo(Material.CHEST.key());
+        assertThat(icon.name()).isEqualTo(Text.literal(Component.text(row.getFormattedTime(), NamedTextColor.GOLD)));
+    }
+
+    private void assertPage(int page, int total) {
+        var icon = session.current().item(GridSlot.ofIndex(49)).orElseThrow().icon();
+        assertThat(icon.name()).isEqualTo(Text.of(messages.key("backup.gui.page_indicator"),
+            Arg.number("current", page), Arg.number("total", total)));
+    }
+
+    private void assertEmpty(int slot) {
+        assertThat(session.current().item(GridSlot.ofIndex(slot))).isEmpty();
+    }
+
+    private static final class TestStorage extends BackupService {
+        private List<BackupMetadata> rows = List.of();
+        private List<BackupMetadata> afterCreate = List.of();
+        private List<BackupMetadata> afterDelete = List.of();
+        private UUID requestedPlayer;
+        private Player createdFor;
+        private String createdReason;
+        private BackupMetadata restored;
+        private int creations;
+
+        @Override
+        public List<BackupMetadata> getBackups(UUID playerUuid) {
+            requestedPlayer = playerUuid;
+            return rows;
         }
-        return list;
+
+        @Override
+        public BackupMetadata createBackup(Player player, String reason) {
+            createdFor = player;
+            createdReason = reason;
+            creations++;
+            rows = afterCreate;
+            return BackupMetadata.builder().build();
+        }
+
+        @Override
+        public RestoreResult restoreBackup(Player player, BackupMetadata metadata) {
+            restored = metadata;
+            return RestoreResult.NOT_FOUND;
+        }
+
+        @Override
+        public boolean deleteBackup(BackupMetadata metadata) {
+            rows = afterDelete;
+            return true;
+        }
     }
 }

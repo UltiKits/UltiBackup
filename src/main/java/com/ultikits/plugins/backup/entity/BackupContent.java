@@ -4,11 +4,11 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -25,9 +25,6 @@ import lombok.NoArgsConstructor;
 /**
  * Backup content POJO (cold data).
  * Contains serialized inventory data, stored in YAML files on disk.
- * <p>
- * 备份内容 POJO（冷数据）。
- * 包含序列化的背包数据，存储在磁盘上的 YAML 文件中。
  *
  * @author wisdomme
  * @version 2.0.0
@@ -125,8 +122,6 @@ public class BackupContent {
     
     /**
      * Create backup content from player.
-     * <p>
-     * 从玩家创建备份内容。
      *
      * @param player the player
      * @param backupArmor whether to backup armor
@@ -163,9 +158,7 @@ public class BackupContent {
     }
     
     /**
-     * Save content to file with SHA-256 checksum.
-     * <p>
-     * 将内容保存到文件（带 SHA-256 校验和）。
+     * Save content to a new file with SHA-256 checksum, without replacing an existing file.
      *
      * @param file the file to save to
      * @return the SHA-256 checksum of the content
@@ -204,8 +197,8 @@ public class BackupContent {
         String checksum = calculateChecksum(yamlContent);
         
         // Write file with header
-        try (BufferedWriter writer = new BufferedWriter(
-                new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
+        try (BufferedWriter writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             writer.write(String.format(FILE_HEADER, checksum));
             writer.write(yamlContent);
         }
@@ -215,8 +208,6 @@ public class BackupContent {
     
     /**
      * Load content from file.
-     * <p>
-     * 从文件加载内容。
      *
      * @param file the file to load from
      * @return the backup content
@@ -287,8 +278,6 @@ public class BackupContent {
     
     /**
      * Verify file checksum.
-     * <p>
-     * 验证文件校验和。
      *
      * @param file the file to verify
      * @param expectedChecksum the expected checksum
@@ -323,8 +312,6 @@ public class BackupContent {
     
     /**
      * Calculate SHA-256 checksum of string.
-     * <p>
-     * 计算字符串的 SHA-256 校验和。
      *
      * @param content the content to hash
      * @return the SHA-256 checksum (hex string)
@@ -353,9 +340,6 @@ public class BackupContent {
      * cleared or applied, so the player's inventory is left exactly as it was
      * (UltiKits/UltiBackup#21). A blank part is a part that was genuinely empty when it was backed
      * up, and is restored as empty, as before.
-     * <p>
-     * 将内容恢复到玩家。先读取将要恢复的每一部分；任一非空部分无法读取，或在恢复经验时等级为负、经验进度不在
-     * 0-1 之间时，在清空或写入任何东西之前抛出 {@link UnreadablePartException}，玩家背包保持原样。
      *
      * @param player the player
      * @param restoreArmor whether to restore armor
@@ -436,8 +420,6 @@ public class BackupContent {
     /**
      * The first part, in the order inventory, armor, off-hand, ender chest, whose stored text is
      * not blank but cannot be read back, or {@code null} when every part reads back.
-     * <p>
-     * 第一个非空但无法读取的部分；全部可读时返回 {@code null}。
      *
      * @return the failure for the first unreadable part, or {@code null}
      */
@@ -455,8 +437,6 @@ public class BackupContent {
 
     /**
      * Get deserialized inventory items.
-     * <p>
-     * 获取反序列化的背包物品。
      *
      * @return the inventory items
      */
@@ -466,8 +446,6 @@ public class BackupContent {
     
     /**
      * Get deserialized armor items.
-     * <p>
-     * 获取反序列化的护甲物品。
      *
      * @return the armor items
      */
@@ -477,8 +455,6 @@ public class BackupContent {
     
     /**
      * Get deserialized offhand item.
-     * <p>
-     * 获取反序列化的副手物品。
      *
      * @return the offhand item
      */
@@ -488,8 +464,6 @@ public class BackupContent {
     
     /**
      * Get deserialized ender chest items.
-     * <p>
-     * 获取反序列化的末影箱物品。
      *
      * @return the ender chest items
      */
@@ -658,8 +632,6 @@ public class BackupContent {
     /**
      * A part of a backup whose stored text is not blank but cannot be read back into items, or,
      * when a restore applies experience, an experience value the server would refuse.
-     * <p>
-     * 备份中非空但无法读取为物品的部分；或在恢复经验时，服务器会拒绝的经验值。
      */
     public static class UnreadablePartException extends RuntimeException {
 

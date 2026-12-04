@@ -89,7 +89,8 @@ final class I18nSourceScanner {
     static final int FULLWIDTH_LAST = 0xFFEF;
 
     /** Method names whose argument is a catalogue key. */
-    static final Set<String> KEY_METHODS = new HashSet<>(Arrays.asList("i18n", "getLocalizedText"));
+    static final Set<String> KEY_METHODS = new HashSet<>(Arrays.asList(
+            "i18n", "getLocalizedText", "key", "message", "send", "navigation", "render"));
 
     private I18nSourceScanner() {
     }
@@ -533,17 +534,38 @@ final class I18nSourceScanner {
             String name = simpleName(node.getMethodSelect());
             if (name != null && KEY_METHODS.contains(name)) {
                 List<? extends ExpressionTree> args = node.getArguments();
-                if (args.size() == 1 || args.size() == 2) {
-                    ExpressionTree key = args.get(args.size() - 1);
-                    boolean passThrough = key instanceof IdentifierTree
-                            && forwardsWrapperParameter(((IdentifierTree) key).getName().toString());
+                String select = node.getMethodSelect().toString();
+                int index = switch (name) {
+                    case "key" -> "messages.key".equals(select) ? 0 : -1;
+                    case "message", "navigation" -> name.equals(select) ? 0 : -1;
+                    case "send" -> name.equals(select) ? 1 : -1;
+                    case "render" -> "ConsoleText.render".equals(select) ? 1 : -1;
+                    default -> args.size() == 1 || args.size() == 2 ? args.size() - 1 : -1;
+                };
+                if (index >= 0 && index < args.size()) {
+                    ExpressionTree key = args.get(index);
+                    boolean passThrough = key instanceof IdentifierTree identifier
+                            && (forwardsWrapperParameter(identifier.getName().toString())
+                                || forwardsMessagePath(name, identifier.getName().toString()));
                     addSite(SiteKind.CALL, line(node), key, passThrough);
-                } else {
+                } else if (index >= 0 || name.equals("i18n") || name.equals("getLocalizedText")) {
                     out.sites.add(new KeySite(SiteKind.CALL, line(node), null,
                             args.size() + " arguments: " + node, false));
                 }
             }
             return super.visitMethodInvocation(node, p);
+        }
+
+        private boolean forwardsMessagePath(String call, String value) {
+            MethodTree wrapper = methods.peek();
+            if (wrapper == null || wrapper.getBody() == null || !value.equals("path")) {
+                return false;
+            }
+            String caller = wrapper.getName().toString();
+            return ((call.equals("key") && Set.of("message", "send", "render").contains(caller))
+                    || (call.equals("message") && caller.equals("navigation")))
+                    && wrapper.getParameters().stream().anyMatch(parameter -> parameter.getName().contentEquals(value))
+                    && !assigns(wrapper.getBody(), value);
         }
 
         @Override
@@ -571,6 +593,12 @@ final class I18nSourceScanner {
                         addSite(SiteKind.COMMAND_DESCRIPTION, line(a), value, false);
                     }
                 } else if ("ConfigEntry".equals(type) && "comment".equals(element)) {
+                    if (value instanceof LiteralTree literal && literal.getValue() instanceof String text
+                            && text.matches("\\{[a-z0-9_.]+}")) {
+                        keyLiterals.add(value);
+                        out.sites.add(new KeySite(SiteKind.CALL, line(a), text.substring(1, text.length() - 1),
+                                value.toString(), false));
+                    }
                     String owner = classNames.peek();
                     final ConfigSite site = new ConfigSite(owner == null || owner.isEmpty() ? null : owner,
                             currentField, node.getAnnotationType().toString(), currentFieldHasFullName);

@@ -3,11 +3,15 @@ package com.ultikits.plugins.backup.service;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupContent;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
+import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -16,20 +20,18 @@ import org.bukkit.plugin.Plugin;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.time.Clock;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.stream.IntStream;
 
 /**
  * Service for inventory backup operations.
  * Implements cold/hot data separation:
  * - Hot data (metadata) stored via DataOperator
  * - Cold data (backup content) stored in YAML files
- * <p>
- * 背包备份操作服务。
- * 实现冷热数据分离：
- * - 热数据（元数据）通过 DataOperator 存储
- * - 冷数据（备份内容）存储在 YAML 文件中
  *
  * @author wisdomme
  * @version 2.0.0
@@ -43,9 +45,19 @@ public class BackupService {
     @Autowired
     private BackupConfig config;
 
+    @Autowired
+    private Messages messages;
+
+    @Autowired
+    private Scheduler scheduler;
+
+    @Autowired
+    private Clock clock;
+
     private DataOperator<BackupMetadata> dataOperator;
     private File backupsDirectory;
     private Plugin bukkitPlugin;
+    private final Object[] backupLocks = IntStream.range(0, 32).mapToObj(index -> new Object()).toArray();
 
     /** The legacy minutes key's default; any other value draws the load-time warning. */
     private static final int LEGACY_INTERVAL_DEFAULT = 30;
@@ -55,8 +67,6 @@ public class BackupService {
      * other than its default: that key no longer drives automatic backups. The check runs now and again after
      * every successful {@code /ul reload} (a config change listener), so an operator who edits the old key and
      * reloads is told at once rather than at the next restart.
-     * <p>
-     * 初始化服务；若旧的分钟键 {@code auto_backup.interval} 不是默认值，在加载时以及每次成功的 {@code /ul reload} 后警告。
      */
     @PostConstruct
     public void init() {
@@ -80,22 +90,18 @@ public class BackupService {
      * because operator-written configuration is never rewritten automatically and reading a minutes value as
      * seconds is exactly the backup storm the new key exists to avoid. Runs once at load and once after each
      * successful {@code /ul reload}.
-     * <p>
-     * 旧的分钟键不是默认值时，按服务器语言警告并指出新键（加载时及每次重载后各一次）；只读，从不写入文件，也从不把旧值换算到新键。
      */
     private void warnIfLegacyIntervalSet() {
         int legacy = config.getAutoBackupInterval();
         if (legacy != LEGACY_INTERVAL_DEFAULT) {
-            plugin.getLogger().warn(plugin.i18n("backup.log.legacy_interval_ignored")
-                .replace("{VALUE}", String.valueOf(legacy)));
+            plugin.getLogger().warn(ConsoleText.render(messages, "backup.log.legacy_interval_ignored",
+                Arg.number("value", legacy)));
         }
     }
     
     /**
      * Create a backup for a player, on the calling thread: {@link #snapshot} then {@link #write}.
      * The caller must be on the server's main thread, since the snapshot reads the player.
-     * <p>
-     * 为玩家创建备份（在调用线程上完成；调用方须在主线程）。
      *
      * @param player the player
      * @param reason the backup reason
@@ -110,15 +116,13 @@ public class BackupService {
      * ender chest and experience, already serialized to text -- so that writing it touches no
      * player, entity or world state. Must run on the server's main thread: reading an inventory
      * while the main thread changes it can give a torn copy (UltiKits/UltiBackup#13).
-     * <p>
-     * 在主线程上读取玩家的全部备份数据（已序列化为文本）；之后的写入不再访问玩家或世界状态。
      *
      * @param player the player
      * @param reason the backup reason
      * @return the snapshot, to be handed to {@link #write}
      */
     public PendingBackup snapshot(Player player, String reason) {
-        BackupMetadata metadata = BackupMetadata.fromPlayer(player, reason);
+        BackupMetadata metadata = BackupMetadata.fromPlayer(player, reason, clock);
         BackupContent content = BackupContent.fromPlayer(
             player,
             config.isBackupArmor(),
@@ -131,22 +135,28 @@ public class BackupService {
     /**
      * Writes a snapshot: the backup file and its checksum, the database row, and the pruning of old
      * backups. Reads nothing from the player, so it may run off the main thread.
-     * <p>
-     * 写入快照（文件、校验和、数据库、清理旧备份），不访问玩家，可在异步线程运行。
      *
      * @param pending the snapshot {@link #snapshot} took
      * @return the backup metadata, or {@code null} if the file could not be written
      */
     public BackupMetadata write(PendingBackup pending) {
+        synchronized (lockFor(pending.metadata.getPlayerUuid())) {
+            return writeAndPrune(pending);
+        }
+    }
+
+    private Object lockFor(String playerUuid) {
+        return backupLocks[Math.floorMod(Objects.hashCode(playerUuid), backupLocks.length)];
+    }
+
+    private BackupMetadata writeAndPrune(PendingBackup pending) {
         BackupMetadata metadata = pending.metadata;
-        File backupFile = new File(bukkitPlugin.getDataFolder(), metadata.getFilePath());
+        File backupFile;
         try {
-            // Save cold data to file
-            String checksum = pending.content.saveToFile(backupFile);
-            metadata.setChecksum(checksum);
-        } catch (IOException e) {
-            plugin.getLogger().error(e, plugin.i18n("backup.log.create_failed")
-                .replace("{PLAYER}", pending.playerName));
+            backupFile = saveNewFile(metadata, pending.content);
+        } catch (IOException | RuntimeException e) {
+            plugin.getLogger().error(e, ConsoleText.render(messages, "backup.log.create_failed",
+                Arg.string("player", pending.playerName)));
             return null;
         }
 
@@ -158,41 +168,73 @@ public class BackupService {
             // file is removed only once the row is confirmed absent (UltiBackup#29)
             Boolean stored = rowExistsFor(metadata);
             if (stored == null) {
-                plugin.getLogger().error(e, plugin.i18n("backup.log.insert_unconfirmed")
-                    .replace("{PLAYER}", pending.playerName)
-                    .replace("{FILE}", metadata.getFilePath()));
+                plugin.getLogger().error(e, ConsoleText.render(messages, "backup.log.insert_unconfirmed",
+                Arg.string("player", pending.playerName),
+                Arg.string("file", metadata.getFilePath())));
                 return null;
             }
             if (!stored) {
                 removeOrphanFile(backupFile, metadata);
-                plugin.getLogger().error(e, plugin.i18n("backup.log.create_failed")
-                    .replace("{PLAYER}", pending.playerName));
+                plugin.getLogger().error(e, ConsoleText.render(messages, "backup.log.create_failed",
+                Arg.string("player", pending.playerName)));
                 return null;
             }
-            plugin.getLogger().warn(e, plugin.i18n("backup.log.insert_error_but_stored")
-                .replace("{PLAYER}", pending.playerName)
-                .replace("{FILE}", metadata.getFilePath()));
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.insert_error_but_stored",
+                Arg.string("player", pending.playerName),
+                Arg.string("file", metadata.getFilePath())));
         }
 
         // Clean up old backups; the new backup is saved, so a failed prune must not report it as failed
         try {
             cleanupOldBackups(pending.playerUuid);
         } catch (RuntimeException e) {
-            plugin.getLogger().warn(e, plugin.i18n("backup.log.cleanup_failed")
-                .replace("{PLAYER}", pending.playerName));
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.cleanup_failed",
+                Arg.string("player", pending.playerName)));
         }
 
-        plugin.getLogger().info(plugin.i18n("backup.log.created")
-            .replace("{PLAYER}", pending.playerName)
-            .replace("{FILE}", metadata.getFilePath()));
+        plugin.getLogger().info(ConsoleText.render(messages, "backup.log.created",
+                Arg.string("player", pending.playerName),
+                Arg.string("file", metadata.getFilePath())));
 
         return metadata;
     }
 
+    private File saveNewFile(BackupMetadata metadata, BackupContent content) throws IOException {
+        String base = metadata.generateFilePath();
+        String prefix = base.substring(0, base.length() - ".yml".length()) + "-";
+        long sequence = dataOperator.query()
+            .where("player_uuid").eq(metadata.getPlayerUuid())
+            .and("backup_time").eq(metadata.getBackupTime())
+            .list().stream().mapToLong(BackupService::fileSequence).max().orElse(-1) + 1;
+        while (true) {
+            String path = sequence == 0 ? base : prefix + sequence + ".yml";
+            File file = new File(bukkitPlugin.getDataFolder(), path);
+            try {
+                metadata.setChecksum(content.saveToFile(file));
+                metadata.setFilePath(path);
+                return file;
+            } catch (FileAlreadyExistsException collision) {
+                sequence++;
+            }
+        }
+    }
+
+    private static long fileSequence(BackupMetadata metadata) {
+        String path = metadata.getFilePath();
+        String base = metadata.generateFilePath();
+        String prefix = base.substring(0, base.length() - ".yml".length()) + "-";
+        if (path != null && path.startsWith(prefix) && path.endsWith(".yml")) {
+            try {
+                return Long.parseLong(path, prefix.length(), path.length() - ".yml".length(), 10);
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
+    }
+
     /**
      * Whether a row for this backup's file is stored.
-     * <p>
-     * 该备份文件对应的数据库记录是否已存在。
      *
      * @return true if a row exists, false if none does, null if the lookup itself failed
      */
@@ -208,8 +250,6 @@ public class BackupService {
 
     /**
      * Deletes a backup file that has no database row, logging its path if it cannot be deleted.
-     * <p>
-     * 删除没有数据库记录的备份文件；删除失败时在日志中写出路径。
      */
     private void removeOrphanFile(File backupFile, BackupMetadata metadata) {
         if (backupFile.exists() && !backupFile.delete()) {
@@ -218,9 +258,9 @@ public class BackupService {
     }
 
     private void warnFileNotDeleted(BackupMetadata metadata, File file) {
-        plugin.getLogger().warn(plugin.i18n("backup.log.file_delete_failed")
-            .replace("{ID}", metadata.getId() != null ? String.valueOf(metadata.getId()) : file.getName())
-            .replace("{FILE}", file.getPath()));
+        plugin.getLogger().warn(ConsoleText.render(messages, "backup.log.file_delete_failed",
+                Arg.string("id", metadata.getId() != null ? String.valueOf(metadata.getId()) : file.getName()),
+                Arg.string("file", file.getPath())));
     }
 
     /**
@@ -228,8 +268,6 @@ public class BackupService {
      * the file and database writes run asynchronously; {@code whenWritten} then runs back on the main
      * thread with the result ({@code null} on failure). This replaces running the whole command
      * asynchronously, which read the inventory off the main thread (UltiKits/UltiBackup#13).
-     * <p>
-     * 命令用：立即在主线程取快照，异步写入，写完后回到主线程调用 {@code whenWritten}。
      *
      * @param player      the player, read now
      * @param reason      the backup reason
@@ -237,9 +275,9 @@ public class BackupService {
      */
     public void createBackupAsync(Player player, String reason, Consumer<BackupMetadata> whenWritten) {
         PendingBackup pending = snapshot(player, reason);
-        Bukkit.getScheduler().runTaskAsynchronously(bukkitPlugin, () -> {
+        scheduler.async().run(() -> {
             BackupMetadata result = write(pending);
-            Bukkit.getScheduler().runTask(bukkitPlugin, () -> whenWritten.accept(result));
+            scheduler.global().run(() -> whenWritten.accept(result));
         });
     }
 
@@ -247,8 +285,6 @@ public class BackupService {
      * {@link #saveAllOnlinePlayers()} for a command: every snapshot is taken now, on the calling
      * (main) thread; the writes run asynchronously; {@code whenWritten} then runs back on the main
      * thread with the number of backups written (UltiKits/UltiBackup#13).
-     * <p>
-     * 命令用：立即在主线程为所有在线玩家取快照，异步写入，写完后回到主线程返回写入数量。
      *
      * @param whenWritten receives the number of backups written, on the main thread
      */
@@ -259,7 +295,7 @@ public class BackupService {
                 pending.add(snapshot(player, "ADMIN"));
             }
         }
-        Bukkit.getScheduler().runTaskAsynchronously(bukkitPlugin, () -> {
+        scheduler.async().run(() -> {
             int count = 0;
             for (PendingBackup backup : pending) {
                 if (write(backup) != null) {
@@ -267,14 +303,12 @@ public class BackupService {
                 }
             }
             int written = count;
-            Bukkit.getScheduler().runTask(bukkitPlugin, () -> whenWritten.accept(written));
+            scheduler.global().run(() -> whenWritten.accept(written));
         });
     }
 
     /**
      * Everything one backup needs, read from the player on the main thread by {@link #snapshot}.
-     * <p>
-     * 一次备份所需的全部数据，由 {@link #snapshot} 在主线程读取。
      */
     public static final class PendingBackup {
         private final BackupMetadata metadata;
@@ -292,8 +326,6 @@ public class BackupService {
     
     /**
      * Get all backups for a player.
-     * <p>
-     * 获取玩家的所有备份。
      *
      * @param playerUuid the player UUID
      * @return list of backups sorted by time descending
@@ -303,16 +335,14 @@ public class BackupService {
             .where("player_uuid").eq(playerUuid.toString())
             .list();
 
-        // Sort by time descending
-        backups.sort((a, b) -> Long.compare(b.getBackupTime(), a.getBackupTime()));
+        backups.sort(Comparator.comparingLong(BackupMetadata::getBackupTime)
+            .thenComparingLong(BackupService::fileSequence).reversed());
 
         return backups;
     }
     
     /**
      * Get a specific backup by ID.
-     * <p>
-     * 根据 ID 获取备份。
      *
      * @param id the backup ID
      * @return the backup metadata
@@ -323,8 +353,6 @@ public class BackupService {
     
     /**
      * Verify backup checksum.
-     * <p>
-     * 验证备份校验和。
      *
      * @param metadata the backup metadata
      * @return true if checksum is valid
@@ -342,16 +370,14 @@ public class BackupService {
         try {
             return BackupContent.verifyChecksum(backupFile, metadata.getChecksum());
         } catch (IOException e) {
-            plugin.getLogger().warn(e, plugin.i18n("backup.log.verify_failed")
-                .replace("{ID}", String.valueOf(metadata.getId())));
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.verify_failed",
+                Arg.string("id", String.valueOf(metadata.getId()))));
             return false;
         }
     }
     
     /**
      * Load backup content from file.
-     * <p>
-     * 从文件加载备份内容。
      *
      * @param metadata the backup metadata
      * @return the backup content, or null if load fails
@@ -369,16 +395,14 @@ public class BackupService {
         try {
             return BackupContent.loadFromFile(backupFile);
         } catch (IOException e) {
-            plugin.getLogger().warn(e, plugin.i18n("backup.log.load_failed")
-                .replace("{ID}", String.valueOf(metadata.getId())));
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.load_failed",
+                Arg.string("id", String.valueOf(metadata.getId()))));
             return null;
         }
     }
     
     /**
      * Restore a backup to a player (with checksum verification).
-     * <p>
-     * 将备份恢复到玩家（带校验和验证）。
      *
      * @param player the player
      * @param metadata the backup metadata
@@ -401,9 +425,6 @@ public class BackupService {
     /**
      * Force restore a backup without checksum verification.
      * Use this when user confirms to restore a corrupted backup.
-     * <p>
-     * 强制恢复备份（跳过校验和验证）。
-     * 当用户确认恢复损坏的备份时使用。
      *
      * @param player the player
      * @param metadata the backup metadata
@@ -427,31 +448,29 @@ public class BackupService {
                 config.isBackupExp()
             );
             
-            plugin.getLogger().info(plugin.i18n("backup.log.restored")
-                .replace("{ID}", String.valueOf(metadata.getId()))
-                .replace("{PLAYER}", player.getName()));
+            plugin.getLogger().info(ConsoleText.render(messages, "backup.log.restored",
+                Arg.string("id", String.valueOf(metadata.getId())),
+                Arg.string("player", player.getName())));
             
             return RestoreResult.SUCCESS;
         } catch (BackupContent.UnreadablePartException e) {
             // restoreToPlayer read every part before touching the player, so nothing was changed:
             // report failure, never success (UltiKits/UltiBackup#21).
-            plugin.getLogger().warn(e, plugin.i18n("backup.log.restore_unreadable")
-                .replace("{ID}", String.valueOf(metadata.getId()))
-                .replace("{PLAYER}", player.getName())
-                .replace("{PART}", e.getPart()));
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.restore_unreadable",
+                Arg.string("id", String.valueOf(metadata.getId())),
+                Arg.string("player", player.getName()),
+                Arg.string("part", e.getPart())));
             return RestoreResult.RESTORE_FAILED;
         } catch (Exception e) {
-            plugin.getLogger().error(e, plugin.i18n("backup.log.restore_failed")
-                .replace("{ID}", String.valueOf(metadata.getId()))
-                .replace("{PLAYER}", player.getName()));
+            plugin.getLogger().error(e, ConsoleText.render(messages, "backup.log.restore_failed",
+                Arg.string("id", String.valueOf(metadata.getId())),
+                Arg.string("player", player.getName())));
             return RestoreResult.RESTORE_FAILED;
         }
     }
     
     /**
      * Delete a backup.
-     * <p>
-     * 删除备份。
      *
      * @param metadata the backup metadata
      * @return true if its database row was deleted; false if it had no row (already deleted)
@@ -460,7 +479,12 @@ public class BackupService {
         if (metadata == null || metadata.getId() == null) {
             return false;
         }
+        synchronized (lockFor(metadata.getPlayerUuid())) {
+            return deleteRowAndFile(metadata);
+        }
+    }
 
+    private boolean deleteRowAndFile(BackupMetadata metadata) {
         // A row that is already gone was not deleted by this call (UltiBackup#29)
         if (dataOperator.getById(metadata.getId()) == null) {
             return false;
@@ -480,8 +504,6 @@ public class BackupService {
     
     /**
      * Delete a backup by ID.
-     * <p>
-     * 根据 ID 删除备份。
      *
      * @param id the backup ID
      * @return true if deleted successfully
@@ -493,8 +515,6 @@ public class BackupService {
     
     /**
      * Save all online players' backups.
-     * <p>
-     * 保存所有在线玩家的备份。
      *
      * @return the number of backups created
      */
@@ -520,14 +540,11 @@ public class BackupService {
      * delay, so the first automatic backup comes one full interval after the module loads, not at load.
      * {@code /ul reload} applies a changed interval keeping the task's place in its cycle; an out-of-range
      * value is refused by the framework, which keeps the running interval and reports the reload as partial.
-     * The binding is sync only and requires {@code api-version: 630}.
+     * The binding runs synchronously.
      * <p>
      * The old minutes key {@code auto_backup.interval} is not bound and not read here: the binding reads
      * seconds, so binding it would have turned an existing {@code interval: 30} into a backup every 30
      * seconds (it only draws a warning at load and after each reload, see {@link #init()}).
-     * <p>
-     * 定时自动备份：间隔绑定到 {@code auto_backup.interval_seconds}（秒），首次备份在加载后一个完整间隔；
-     * {@code /ul reload} 生效且不提前、不推迟。旧的分钟键不参与调度。
      */
     @Scheduled(config = BackupConfig.class, periodKey = "auto_backup.interval_seconds",
             delayKey = "auto_backup.interval_seconds")
@@ -541,9 +558,6 @@ public class BackupService {
     /**
      * Auto backup all online players. Run by {@link #autoBackupIfEnabled()} every
      * {@code auto_backup.interval_seconds} seconds. Checks config.auto_backup.enabled before executing.
-     * <p>
-     * 自动备份所有在线玩家。由 {@link #autoBackupIfEnabled()} 每隔 {@code auto_backup.interval_seconds} 秒调用。
-     * 执行前检查 config.auto_backup.enabled。
      */
     public void autoBackupAll() {
         // Check if auto backup is enabled
@@ -561,15 +575,13 @@ public class BackupService {
             }
         }
         if (count > 0) {
-            plugin.getLogger().info(plugin.i18n("backup.log.auto_completed")
-                .replace("{COUNT}", String.valueOf(count)));
+            plugin.getLogger().info(ConsoleText.render(messages, "backup.log.auto_completed",
+                Arg.number("count", count)));
         }
     }
     
     /**
      * Clean up old backups for a player.
-     * <p>
-     * 清理玩家的旧备份。
      *
      * @param playerUuid the player UUID
      */
@@ -586,8 +598,6 @@ public class BackupService {
     
     /**
      * Get the config.
-     * <p>
-     * 获取配置。
      *
      * @return the backup config
      */
@@ -597,8 +607,6 @@ public class BackupService {
     
     /**
      * Get the backups directory.
-     * <p>
-     * 获取备份目录。
      *
      * @return the backups directory
      */
@@ -608,8 +616,6 @@ public class BackupService {
     
     /**
      * Restore result enum.
-     * <p>
-     * 恢复结果枚举。
      */
     public enum RestoreResult {
         /** Restore successful */

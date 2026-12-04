@@ -1,40 +1,54 @@
 package com.ultikits.plugins.backup.entity;
 
-import com.ultikits.plugins.backup.UltiBackupTestHelper;
-
+import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.config.BackupConfig;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.MockedStatic;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 @DisplayName("BackupMetadata Tests")
+@UltiToolsTest(value = UltiBackup.class, config =
+    @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupMetadataTest {
-
-    @TempDir
-    Path tempDir;
+    private static final Instant CAPTURE_TIME = Instant.parse("2026-02-01T00:00:01Z");
+    private static final Clock CLOCK = Clock.fixed(CAPTURE_TIME, ZoneOffset.UTC);
+    private ServerMock server;
+    private Path dataFolder;
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiBackupTestHelper.setUp();
+    void setUp(ServerMock server) {
+        this.server = server;
+        dataFolder = server.getPluginManager().getPlugin("UltiTools").getDataFolder().toPath();
     }
 
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiBackupTestHelper.tearDown();
+    private Player player(String name, UUID uuid) {
+        var player = new PlayerMock(server, name, uuid);
+        server.addPlayer(player);
+        var world = server.getWorld("world");
+        if (world == null) {
+            world = server.addSimpleWorld("world");
+        }
+        player.teleport(new Location(world, 100.5, 64.0, -200.5));
+        player.setLevel(30);
+        return player;
     }
 
     // ==================== Factory Method ====================
@@ -47,9 +61,9 @@ class BackupMetadataTest {
         @DisplayName("Should capture player UUID")
         void capturesUuid() {
             UUID uuid = UUID.randomUUID();
-            Player player = UltiBackupTestHelper.createMockPlayer("TestPlayer", uuid);
+            Player player = player("TestPlayer", uuid);
 
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL");
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL", CLOCK);
 
             assertThat(metadata.getPlayerUuid()).isEqualTo(uuid.toString());
         }
@@ -57,9 +71,9 @@ class BackupMetadataTest {
         @Test
         @DisplayName("Should capture player name")
         void capturesName() {
-            Player player = UltiBackupTestHelper.createMockPlayer("Steve", UUID.randomUUID());
+            Player player = player("Steve", UUID.randomUUID());
 
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "DEATH");
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "DEATH", CLOCK);
 
             assertThat(metadata.getPlayerName()).isEqualTo("Steve");
         }
@@ -67,9 +81,9 @@ class BackupMetadataTest {
         @Test
         @DisplayName("Should capture backup reason")
         void capturesReason() {
-            Player player = UltiBackupTestHelper.createMockPlayer("P", UUID.randomUUID());
+            Player player = player("P", UUID.randomUUID());
 
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "AUTO");
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "AUTO", CLOCK);
 
             assertThat(metadata.getBackupReason()).isEqualTo("AUTO");
         }
@@ -77,9 +91,9 @@ class BackupMetadataTest {
         @Test
         @DisplayName("Should capture location from player")
         void capturesLocation() {
-            Player player = UltiBackupTestHelper.createMockPlayer("P", UUID.randomUUID());
+            Player player = player("P", UUID.randomUUID());
 
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL");
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL", CLOCK);
 
             assertThat(metadata.getWorldName()).isEqualTo("world");
             assertThat(metadata.getLocationX()).isEqualTo(100.5);
@@ -90,31 +104,29 @@ class BackupMetadataTest {
         @Test
         @DisplayName("Should capture experience level")
         void capturesExpLevel() {
-            Player player = UltiBackupTestHelper.createMockPlayer("P", UUID.randomUUID());
+            Player player = player("P", UUID.randomUUID());
 
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL");
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL", CLOCK);
 
             assertThat(metadata.getExpLevel()).isEqualTo(30);
         }
 
         @Test
-        @DisplayName("Should set timestamp close to current time")
+        @DisplayName("Should store the exact capture timestamp from the clock")
         void setsTimestamp() {
-            long before = System.currentTimeMillis();
-            Player player = UltiBackupTestHelper.createMockPlayer("P", UUID.randomUUID());
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL");
-            long after = System.currentTimeMillis();
+            Player player = player("P", UUID.randomUUID());
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL", CLOCK);
 
-            assertThat(metadata.getBackupTime()).isBetween(before, after);
+            assertThat(metadata.getBackupTime()).isEqualTo(CAPTURE_TIME.toEpochMilli());
         }
 
         @Test
         @DisplayName("Should auto-generate file path")
         void generatesFilePath() {
             UUID uuid = UUID.randomUUID();
-            Player player = UltiBackupTestHelper.createMockPlayer("P", uuid);
+            Player player = player("P", uuid);
 
-            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL");
+            BackupMetadata metadata = BackupMetadata.fromPlayer(player, "MANUAL", CLOCK);
 
             assertThat(metadata.getFilePath())
                     .startsWith("backups/" + uuid.toString() + "_")
@@ -688,34 +700,18 @@ class BackupMetadataTest {
     // ==================== getBackupFile with valid path ====================
 
     @Nested
-    @DisplayName("getBackupFile with Bukkit mock")
-    class GetBackupFileWithMock {
+    @DisplayName("getBackupFile with the framework loaded")
+    class GetBackupFileWithFramework {
 
         @Test
         @DisplayName("Should return File object when path is set and Bukkit available")
         void returnsFileWithPath() {
-            try (MockedStatic<org.bukkit.Bukkit> bukkitMock =
-                         org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-                File dataFolder = tempDir.toFile();
-                org.bukkit.plugin.Plugin ultiToolsPlugin = mock(org.bukkit.plugin.Plugin.class);
-                when(ultiToolsPlugin.getDataFolder()).thenReturn(dataFolder);
-
-                org.bukkit.plugin.PluginManager pm = mock(org.bukkit.plugin.PluginManager.class);
-                when(pm.getPlugin("UltiTools")).thenReturn(ultiToolsPlugin);
-                bukkitMock.when(org.bukkit.Bukkit::getPluginManager).thenReturn(pm);
-
-                BackupMetadata metadata = BackupMetadata.builder()
-                        .filePath("backups/test_123.yml")
-                        .build();
-
-                File result = metadata.getBackupFile();
-                assertThat(result).isNotNull();
-                assertThat(result.getPath()).contains("backups");
-            }
+            BackupMetadata metadata = BackupMetadata.builder().filePath("backups/test_123.yml").build();
+            assertThat(metadata.getBackupFile()).isEqualTo(dataFolder.resolve("backups/test_123.yml").toFile());
         }
     }
 
-    // ==================== onDelete with Bukkit mock ====================
+    // ==================== Row deletion lifecycle ====================
 
     @Nested
     @DisplayName("onDelete with real file")
@@ -724,39 +720,17 @@ class BackupMetadataTest {
         @Test
         @DisplayName("Should delete the backup file when it exists")
         void deletesFile() throws Exception {
-            // Create a real file
-            File backupsDir = tempDir.resolve("backups").toFile();
-            backupsDir.mkdirs();
-            File backupFile = new File(backupsDir, "to_delete.yml");
-            backupFile.createNewFile();
-            assertThat(backupFile).exists();
-
-            try (MockedStatic<org.bukkit.Bukkit> bukkitMock =
-                         org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-                org.bukkit.plugin.Plugin ultiToolsPlugin = mock(org.bukkit.plugin.Plugin.class);
-                when(ultiToolsPlugin.getDataFolder()).thenReturn(tempDir.toFile());
-
-                org.bukkit.plugin.PluginManager pm = mock(org.bukkit.plugin.PluginManager.class);
-                when(pm.getPlugin("UltiTools")).thenReturn(ultiToolsPlugin);
-                bukkitMock.when(org.bukkit.Bukkit::getPluginManager).thenReturn(pm);
-
-                BackupMetadata metadata = BackupMetadata.builder()
-                        .filePath("backups/to_delete.yml")
-                        .build();
-
-                assertThat(metadata.deleteBackupFile()).isTrue();
-            }
-
+            BackupMetadata metadata = BackupMetadata.builder().filePath("backups/to_delete.yml").build();
+            File backupFile = Files.createFile(dataFolder.resolve(metadata.getFilePath())).toFile();
+            assertThat(metadata.deleteBackupFile()).isTrue();
             assertThat(backupFile).doesNotExist();
         }
 
         @Test
         @DisplayName("The onDelete hook leaves the file alone: the framework fires it before the row's DELETE runs (UltiBackup#29)")
         void onDeleteHookKeepsTheFile() throws Exception {
-            File backupFile = tempDir.resolve("hook_keeps.yml").toFile();
-            assertThat(backupFile.createNewFile()).isTrue();
-            BackupMetadata metadata = org.mockito.Mockito.spy(BackupMetadata.builder().filePath("hook_keeps.yml").build());
-            org.mockito.Mockito.doReturn(backupFile).when(metadata).getBackupFile();
+            BackupMetadata metadata = BackupMetadata.builder().filePath("backups/hook_keeps.yml").build();
+            File backupFile = Files.createFile(dataFolder.resolve(metadata.getFilePath())).toFile();
 
             metadata.onDelete();
 
@@ -766,21 +740,9 @@ class BackupMetadataTest {
         @Test
         @DisplayName("Should handle gracefully when file does not exist")
         void fileNotExist() {
-            try (MockedStatic<org.bukkit.Bukkit> bukkitMock =
-                         org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-                org.bukkit.plugin.Plugin ultiToolsPlugin = mock(org.bukkit.plugin.Plugin.class);
-                when(ultiToolsPlugin.getDataFolder()).thenReturn(tempDir.toFile());
-
-                org.bukkit.plugin.PluginManager pm = mock(org.bukkit.plugin.PluginManager.class);
-                when(pm.getPlugin("UltiTools")).thenReturn(ultiToolsPlugin);
-                bukkitMock.when(org.bukkit.Bukkit::getPluginManager).thenReturn(pm);
-
-                BackupMetadata metadata = BackupMetadata.builder()
-                        .filePath("backups/nonexistent_file.yml")
-                        .build();
-
-                assertThatCode(() -> metadata.onDelete()).doesNotThrowAnyException();
-            }
+            BackupMetadata metadata = BackupMetadata.builder().filePath("backups/nonexistent_file.yml").build();
+            assertThat(metadata.getBackupFile()).doesNotExist();
+            assertThatCode(metadata::onDelete).doesNotThrowAnyException();
         }
     }
 }

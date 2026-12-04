@@ -3,246 +3,111 @@ package com.ultikits.plugins.backup.gui;
 import com.ultikits.plugins.backup.entity.BackupContent;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
+import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.entities.Colors;
-import com.ultikits.ultitools.utils.XVersionUtils;
-
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.BindingMode;
+import com.ultikits.ultitools.ui.ContainerSpec;
+import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridItem;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.GridSlot;
+import com.ultikits.ultitools.ui.SlotContainer;
+import com.ultikits.ultitools.ui.UiService;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
-/**
- * Backup preview GUI for viewing backup contents without restoring.
- * <p>
- * 备份预览 GUI，用于查看备份内容而不恢复。
- *
- * @author wisdomme
- * @version 2.0.0
- */
-public class BackupPreviewGUI implements InventoryHolder {
+@Service
+public class BackupPreviewGUI {
+    private static final int DISPLAY_SLOTS = 45;
 
-    private final UltiToolsPlugin plugin;
-    private final Player viewer;
-    private final BackupMetadata metadata;
-    private final BackupContent content;
-    private final Inventory inventory;
-    private int currentView = 0; // 0: inventory, 1: armor, 2: enderchest
+    @Autowired private UltiToolsPlugin plugin;
+    @Autowired private BackupService backupService;
+    @Autowired private UiService ui;
+    @Autowired private Messages messages;
 
-    public BackupPreviewGUI(UltiToolsPlugin plugin, Player viewer, BackupMetadata metadata, BackupContent content) {
-        this.plugin = plugin;
-        this.viewer = viewer;
-        this.metadata = metadata;
-        this.content = content;
-        
-        String title = i18n("backup.preview.title")
-            .replace("{TIME}", metadata.getFormattedTime());
-        
-        this.inventory = Bukkit.createInventory(this, 54, title);
-        updateInventory();
-    }
-    
-    /**
-     * Open preview GUI for a backup.
-     * <p>
-     * 打开备份的预览 GUI。
-     */
-    public static void open(UltiToolsPlugin plugin, Player viewer, BackupMetadata metadata, BackupService backupService) {
-        BackupContent content = backupService.loadBackupContent(metadata);
+    public GridSession open(Player viewer, BackupMetadata row) {
+        BackupContent content = backupService.loadBackupContent(row);
         if (content == null) {
-            viewer.sendMessage(plugin.i18n("backup.message.load_failed"));
-            return;
+            messages.send(viewer, messages.key("backup.message.load_failed"));
+            return null;
         }
-
-        // A part that cannot be read back shows as empty in the preview; say so in the console,
-        // through the language files (UltiKits/UltiBackup#21).
         BackupContent.UnreadablePartException unreadable = content.findUnreadablePart();
         if (unreadable != null) {
-            plugin.getLogger().warn(unreadable, plugin.i18n("backup.log.preview_unreadable")
-                .replace("{ID}", String.valueOf(metadata.getId()))
-                .replace("{PART}", unreadable.getPart()));
+            plugin.getLogger().warn(unreadable, ConsoleText.render(messages, "backup.log.preview_unreadable",
+                Arg.string("id", String.valueOf(row.getId())), Arg.string("part", unreadable.getPart())));
         }
-
-        BackupPreviewGUI gui = new BackupPreviewGUI(plugin, viewer, metadata, content);
-        viewer.openInventory(gui.getInventory());
-    }
-    
-    /**
-     * Update inventory contents.
-     * <p>
-     * 更新物品栏内容。
-     */
-    public void updateInventory() {
-        inventory.clear();
-        
-        // Display items based on current view
-        ItemStack[] items;
-        switch (currentView) {
-            case 0: // Inventory
-                items = content.getInventoryItems();
-                break;
-            case 1: // Armor
-                items = content.getArmorItems();
-                break;
-            case 2: // Enderchest
-                items = content.getEnderchestItems();
-                break;
-            default:
-                items = null;
-        }
-        
-        if (items != null) {
-            for (int i = 0; i < Math.min(items.length, 45); i++) {
-                if (items[i] != null) {
-                    inventory.setItem(i, items[i]);
-                }
-            }
-        }
-        
-        // Add offhand item for armor view
-        if (currentView == 1) {
-            ItemStack offhand = content.getOffhandItemStack();
-            if (offhand != null) {
-                inventory.setItem(44, offhand);
-            }
-        }
-        
-        // Navigation row
-        addNavigationRow();
-    }
-    
-    /**
-     * Add navigation row.
-     * <p>
-     * 添加导航行。
-     */
-    private void addNavigationRow() {
-        // Fill bottom row with gray glass
-        ItemStack filler = XVersionUtils.getColoredPlaneGlass(Colors.GRAY);
-        setItemName(filler, " ");
-        for (int i = 45; i < 54; i++) {
-            inventory.setItem(i, filler);
-        }
-        
-        // Inventory tab (slot 45)
-        ItemStack invTab = currentView == 0 
-            ? XVersionUtils.getColoredPlaneGlass(Colors.LIME)
-            : XVersionUtils.getColoredPlaneGlass(Colors.WHITE);
-        setItemName(invTab, i18n("backup.preview.tab_inventory"));
-        inventory.setItem(45, invTab);
-        
-        // Armor tab (slot 46)
-        ItemStack armorTab = currentView == 1 
-            ? XVersionUtils.getColoredPlaneGlass(Colors.LIME)
-            : XVersionUtils.getColoredPlaneGlass(Colors.WHITE);
-        setItemName(armorTab, i18n("backup.preview.tab_armor"));
-        inventory.setItem(46, armorTab);
-        
-        // Enderchest tab (slot 47)
-        ItemStack enderTab = currentView == 2 
-            ? XVersionUtils.getColoredPlaneGlass(Colors.LIME)
-            : XVersionUtils.getColoredPlaneGlass(Colors.WHITE);
-        setItemName(enderTab, i18n("backup.preview.tab_enderchest"));
-        inventory.setItem(47, enderTab);
-        
-        // Info panel (slot 49)
-        ItemStack info = new ItemStack(Material.PAPER);
-        ItemMeta infoMeta = info.getItemMeta();
-        if (infoMeta != null) {
-            infoMeta.setDisplayName(ChatColor.GOLD + i18n("backup.preview.info"));
-            List<String> lore = new ArrayList<>();
-            lore.add(i18n("backup.preview.info_time").replace("{TIME}", metadata.getFormattedTime()));
-            lore.add(i18n("backup.preview.info_reason").replace("{REASON}", metadata.getReasonDisplay(plugin)));
-            lore.add(levelLine(plugin, content));
-            lore.add(i18n("backup.preview.info_world").replace("{WORLD}", metadata.getWorldName()));
-            infoMeta.setLore(lore);
-            info.setItemMeta(infoMeta);
-        }
-        inventory.setItem(49, info);
-        
-        // Close button (slot 53)
-        ItemStack closeBtn = XVersionUtils.getColoredPlaneGlass(Colors.RED);
-        setItemName(closeBtn, i18n("backup.preview.close"));
-        inventory.setItem(53, closeBtn);
-    }
-    
-    /**
-     * Set item display name.
-     */
-    private void setItemName(ItemStack item, String name) {
-        if (item == null) return;
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            item.setItemMeta(meta);
-        }
-    }
-    
-    /**
-     * Handle tab click.
-     * <p>
-     * 处理标签页点击。
-     */
-    public void handleTabClick(int slot) {
-        if (slot == 45 && currentView != 0) {
-            currentView = 0;
-            updateInventory();
-        } else if (slot == 46 && currentView != 1) {
-            currentView = 1;
-            updateInventory();
-        } else if (slot == 47 && currentView != 2) {
-            currentView = 2;
-            updateInventory();
-        } else if (slot == 53) {
-            viewer.closeInventory();
-        }
-    }
-    
-    /**
-     * Check if slot is a tab button.
-     * <p>
-     * 检查槽位是否是标签页按钮。
-     */
-    public boolean isTabSlot(int slot) {
-        return slot == 45 || slot == 46 || slot == 47 || slot == 53;
-    }
-    
-    public Player getViewer() {
-        return viewer;
-    }
-    
-    public BackupMetadata getMetadata() {
-        return metadata;
-    }
-    
-    @Override
-    public Inventory getInventory() {
-        return inventory;
-    }
-    
-    /**
-     * Get i18n message.
-     */
-    private String i18n(String key) {
-        return plugin.i18n(key);
+        SlotContainer slots = ui.container(ContainerSpec.template(DISPLAY_SLOTS).build());
+        slots.setReadOnly(true);
+        slots.load(contents(content, Section.INVENTORY));
+        var session = ui.show(viewer, grid(slots, row, content, Section.INVENTORY));
+        session.result().thenRun(slots::end);
+        return session;
     }
 
-    /**
-     * The info panel's level line: the backed-up level, or, for a backup taken with
-     * {@code backup_exp: false}, a line saying experience was not backed up -- such a backup holds
-     * no level, and showing 0 would read as one (UltiKits/UltiBackup#27).
-     */
-    static String levelLine(UltiToolsPlugin plugin, BackupContent content) {
-        if (!content.isExperienceCaptured()) {
-            return plugin.i18n("backup.preview.info_level_not_saved");
+    private enum Section {
+        INVENTORY("backup.preview.tab_inventory"),
+        ARMOR("backup.preview.tab_armor"),
+        ENDER_CHEST("backup.preview.tab_enderchest");
+
+        private final String label;
+
+        Section(String label) {
+            this.label = label;
         }
-        return plugin.i18n("backup.preview.info_level").replace("{LEVEL}", String.valueOf(content.getExpLevel()));
+    }
+
+    private List<ItemStack> contents(BackupContent content, Section section) {
+        ItemStack[] source = switch (section) {
+            case INVENTORY -> content.getInventoryItems();
+            case ARMOR -> content.getArmorItems();
+            case ENDER_CHEST -> content.getEnderchestItems();
+        };
+        ItemStack[] items = source == null ? new ItemStack[DISPLAY_SLOTS] : Arrays.copyOf(source, DISPLAY_SLOTS);
+        if (section == Section.ARMOR) {
+            items[44] = content.getOffhandItemStack();
+        }
+        return Arrays.stream(items).map(item -> item == null ? ItemStack.empty() : item).toList();
+    }
+
+    private Grid grid(SlotContainer slots, BackupMetadata row, BackupContent content, Section selected) {
+        Grid.Builder grid = Grid.builder(message("backup.preview.title", Arg.string("time", row.getFormattedTime())), 6);
+        grid.bindRange(0, 0, DISPLAY_SLOTS, slots, 0, BindingMode.VIEW);
+        ItemSpec filler = ItemSpec.builder(Material.GRAY_STAINED_GLASS_PANE).name(Text.plain(" ")).build();
+        for (int column = 0; column < 9; column++) {
+            grid.set(GridSlot.of(5, column), GridItem.of(filler));
+        }
+        for (Section section : Section.values()) {
+            Material material = section == selected ? Material.LIME_STAINED_GLASS_PANE : Material.WHITE_STAINED_GLASS_PANE;
+            grid.set(5, section.ordinal(), ItemSpec.builder(material).name(message(section.label)).build(), click -> {
+                slots.load(contents(content, section));
+                click.session().update(grid(slots, row, content, section));
+            });
+        }
+        grid.set(GridSlot.of(5, 4), GridItem.of(ItemSpec.builder(Material.PAPER)
+            .name(message("backup.preview.info"))
+            .lore(List.of(message("backup.preview.info_time", Arg.string("time", row.getFormattedTime())),
+                message("backup.preview.info_reason", Arg.text("reason", message(row.getReasonKey()))),
+                content.isExperienceCaptured()
+                    ? message("backup.preview.info_level", Arg.number("level", content.getExpLevel()))
+                    : message("backup.preview.info_level_not_saved"),
+                message("backup.preview.info_world", Arg.string("world", row.getWorldName()))))
+            .build()));
+        grid.set(5, 8, ItemSpec.builder(Material.RED_STAINED_GLASS_PANE)
+            .name(message("backup.preview.close")).build(), click -> click.session().close());
+        return grid.build();
+    }
+
+    private Text message(String path, Arg... arguments) {
+        return Text.of(messages.key(path), arguments);
     }
 }

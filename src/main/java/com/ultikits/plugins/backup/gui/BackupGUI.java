@@ -2,253 +2,176 @@ package com.ultikits.plugins.backup.gui;
 
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.entities.Colors;
-import com.ultikits.ultitools.utils.XVersionUtils;
-
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridClick;
+import com.ultikits.ultitools.ui.GridItem;
+import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.GridSlot;
+import com.ultikits.ultitools.ui.UiService;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Backup selection GUI with cross-version compatibility.
- * Uses XVersionUtils for material handling.
- * <p>
- * 备份选择 GUI（跨版本兼容）。
- * 使用 XVersionUtils 处理材料。
- *
- * @author wisdomme
- * @version 2.0.0
- */
-public class BackupGUI implements InventoryHolder {
-
-    private final UltiToolsPlugin plugin;
-    private final BackupService backupService;
-    private final Player viewer;
-    private final UUID targetUuid;
-    private final String targetName;
-    private final Inventory inventory;
-    private final List<BackupMetadata> backups;
-    private int currentPage = 0;
-
+@Service
+public class BackupGUI {
     private static final int ITEMS_PER_PAGE = 45;
 
-    public BackupGUI(UltiToolsPlugin plugin, BackupService backupService, Player viewer, UUID targetUuid, String targetName) {
-        this.plugin = plugin;
-        this.backupService = backupService;
-        this.viewer = viewer;
-        this.targetUuid = targetUuid;
-        this.targetName = targetName;
-        this.backups = new ArrayList<>(backupService.getBackups(targetUuid));
-        
-        String title = i18n("backup.gui.title")
-            .replace("{PLAYER}", targetName);
-        
-        this.inventory = Bukkit.createInventory(this, 54, title);
-        updateInventory();
+    @Autowired private BackupService backupService;
+    @Autowired private BackupPreviewGUI preview;
+    @Autowired private ForceRestoreConfirmPage confirmation;
+    @Autowired private UiService ui;
+    @Autowired private Messages messages;
+
+    public GridSession open(Player viewer, UUID targetUuid, String targetName) {
+        return ui.show(viewer, new Browser(targetUuid, targetName).grid());
     }
-    
-    /**
-     * Update inventory contents.
-     * <p>
-     * 更新物品栏内容。
-     */
-    public void updateInventory() {
-        inventory.clear();
-        
-        int start = currentPage * ITEMS_PER_PAGE;
-        int end = Math.min(start + ITEMS_PER_PAGE, backups.size());
-        
-        for (int i = start; i < end; i++) {
-            BackupMetadata backup = backups.get(i);
-            inventory.setItem(i - start, createBackupItem(backup));
+
+    private Text message(String path, Arg... arguments) {
+        return Text.of(messages.key(path), arguments);
+    }
+
+    private void send(Player player, String path, Arg... arguments) {
+        messages.send(player, messages.key(path), arguments);
+    }
+
+    private final class Browser {
+        private final UUID targetUuid;
+        private final String targetName;
+        private List<BackupMetadata> backups;
+        private int currentPage;
+
+        private Browser(UUID targetUuid, String targetName) {
+            this.targetUuid = targetUuid;
+            this.targetName = targetName;
+            backups = List.copyOf(backupService.getBackups(targetUuid));
         }
-        
-        // Navigation row
-        addNavigationRow();
-    }
-    
-    /**
-     * Create an item representing a backup.
-     * <p>
-     * 创建表示备份的物品。
-     */
-    private ItemStack createBackupItem(BackupMetadata backup) {
-        ItemStack item = new ItemStack(Material.CHEST);
-        ItemMeta meta = item.getItemMeta();
-        
-        if (meta != null) {
-            meta.setDisplayName(ChatColor.GOLD + backup.getFormattedTime());
-            
-            List<String> lore = new ArrayList<>();
-            lore.add(i18n("backup.gui.reason").replace("{REASON}", backup.getReasonDisplay(plugin)));
-            lore.add(i18n("backup.gui.world").replace("{WORLD}", backup.getWorldName()));
-            lore.add(i18n("backup.gui.location").replace("{LOCATION}", 
-                String.format("%.1f, %.1f, %.1f", 
-                    backup.getLocationX(), backup.getLocationY(), backup.getLocationZ())));
-            lore.add(i18n("backup.gui.level").replace("{LEVEL}", String.valueOf(backup.getExpLevel())));
-            lore.add("");
-            lore.add(i18n("backup.gui.click_restore"));
-            lore.add(i18n("backup.gui.click_preview"));
-            lore.add(i18n("backup.gui.click_delete"));
-            
-            meta.setLore(lore);
-            item.setItemMeta(meta);
+
+        private Grid grid() {
+            Grid.Builder grid = Grid.builder(message("backup.gui.title", Arg.string("player", targetName)), 6);
+            int start = currentPage * ITEMS_PER_PAGE;
+            int end = Math.min(start + ITEMS_PER_PAGE, backups.size());
+            for (int index = start; index < end; index++) {
+                BackupMetadata row = backups.get(index);
+                grid.set(GridSlot.ofIndex(index - start), GridItem.of(backupIcon(row), click -> select(click, row)));
+            }
+            ItemSpec filler = ItemSpec.builder(Material.GRAY_STAINED_GLASS_PANE).name(Text.plain(" ")).build();
+            for (int column = 0; column < 9; column++) {
+                grid.set(GridSlot.of(5, column), GridItem.of(filler));
+            }
+            int totalPages = Math.max(1, Math.ceilDiv(backups.size(), ITEMS_PER_PAGE));
+            grid.set(5, 0, currentPage > 0 ? navigation("backup.gui.previous_page") : filler,
+                click -> turnPage(click.session(), -1));
+            grid.set(5, 8, currentPage < totalPages - 1 ? navigation("backup.gui.next_page") : filler,
+                click -> turnPage(click.session(), 1));
+            grid.set(GridSlot.of(5, 4), GridItem.of(ItemSpec.builder(Material.BOOK)
+                .name(message("backup.gui.page_indicator", Arg.number("current", currentPage + 1),
+                    Arg.number("total", totalPages))).build()));
+            grid.set(5, 2, ItemSpec.builder(Material.EMERALD).name(message("backup.gui.create_new"))
+                .lore(List.of(message("backup.gui.create_new_lore"))).build(), this::create);
+            return grid.build();
         }
-        
-        return item;
-    }
-    
-    /**
-     * Add navigation row with cross-version compatible materials.
-     * <p>
-     * 添加导航行（使用跨版本兼容材料）。
-     */
-    private void addNavigationRow() {
-        int totalPages = (int) Math.ceil((double) backups.size() / ITEMS_PER_PAGE);
-        if (totalPages == 0) totalPages = 1;
-        
-        // Fill bottom row with gray glass - using XVersionUtils for cross-version compatibility
-        ItemStack filler = XVersionUtils.getColoredPlaneGlass(Colors.GRAY);
-        setFillerName(filler, " ");
-        for (int i = 45; i < 54; i++) {
-            inventory.setItem(i, filler);
+
+        private void turnPage(GridSession session, int offset) {
+            int requested = currentPage + offset;
+            if (requested >= 0 && requested < Math.ceilDiv(backups.size(), ITEMS_PER_PAGE)) {
+                currentPage = requested;
+                session.update(grid());
+            }
         }
-        
-        // Previous page
-        if (currentPage > 0) {
-            ItemStack prevBtn = XVersionUtils.getColoredPlaneGlass(Colors.LIME);
-            setFillerName(prevBtn, i18n("backup.gui.previous_page"));
-            inventory.setItem(45, prevBtn);
+
+        private ItemSpec navigation(String path) {
+            return ItemSpec.builder(Material.LIME_STAINED_GLASS_PANE).name(message(path)).build();
         }
-        
-        // Page indicator
-        ItemStack pageIndicator = new ItemStack(Material.BOOK);
-        ItemMeta pageMeta = pageIndicator.getItemMeta();
-        if (pageMeta != null) {
-            pageMeta.setDisplayName(i18n("backup.gui.page_indicator")
-                .replace("{CURRENT}", String.valueOf(currentPage + 1))
-                .replace("{TOTAL}", String.valueOf(totalPages)));
-            pageIndicator.setItemMeta(pageMeta);
+
+        private ItemSpec backupIcon(BackupMetadata backup) {
+            return ItemSpec.builder(Material.CHEST)
+                .name(Text.literal(Component.text(backup.getFormattedTime(), NamedTextColor.GOLD)))
+                .lore(List.of(
+                    message("backup.gui.reason", Arg.text("reason", message(backup.getReasonKey()))),
+                    message("backup.gui.world", Arg.string("world", backup.getWorldName())),
+                    message("backup.gui.location", Arg.string("location", String.format("%.1f, %.1f, %.1f",
+                        backup.getLocationX(), backup.getLocationY(), backup.getLocationZ()))),
+                    message("backup.gui.level", Arg.number("level", backup.getExpLevel())), Text.plain(""),
+                    message("backup.gui.click_restore"), message("backup.gui.click_preview"),
+                    message("backup.gui.click_delete")))
+                .build();
         }
-        inventory.setItem(49, pageIndicator);
-        
-        // Next page
-        if (currentPage < totalPages - 1) {
-            ItemStack nextBtn = XVersionUtils.getColoredPlaneGlass(Colors.LIME);
-            setFillerName(nextBtn, i18n("backup.gui.next_page"));
-            inventory.setItem(53, nextBtn);
+
+        private void select(GridClick click, BackupMetadata row) {
+            switch (click.kind()) {
+                case LEFT -> restore(click, row);
+                case SHIFT_LEFT -> preview.open(click.viewer(), row);
+                case RIGHT, SHIFT_RIGHT -> delete(click, row);
+                default -> { }
+            }
         }
-        
-        // Create new backup button
-        ItemStack createBtn = new ItemStack(Material.EMERALD);
-        ItemMeta createMeta = createBtn.getItemMeta();
-        if (createMeta != null) {
-            createMeta.setDisplayName(i18n("backup.gui.create_new"));
-            List<String> lore = new ArrayList<>();
-            lore.add(i18n("backup.gui.create_new_lore"));
-            createMeta.setLore(lore);
-            createBtn.setItemMeta(createMeta);
+
+        private void create(GridClick click) {
+            Player viewer = click.viewer();
+            if (!viewer.hasPermission("ultibackup.admin") && !viewer.getUniqueId().equals(targetUuid)) {
+                return;
+            }
+            Player target = Bukkit.getPlayer(targetUuid);
+            if (target == null) {
+                send(viewer, "backup.message.player_offline", Arg.string("player", targetName));
+            } else if (backupService.createBackup(target, "MANUAL") == null) {
+                send(viewer, "backup.message.create_failed");
+            } else {
+                send(viewer, "backup.message.created");
+                refresh(click.session());
+            }
         }
-        inventory.setItem(47, createBtn);
-    }
-    
-    /**
-     * Set display name for filler item.
-     */
-    private void setFillerName(ItemStack item, String name) {
-        if (item == null) return;
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            item.setItemMeta(meta);
+
+        private void delete(GridClick click, BackupMetadata row) {
+            Player viewer = click.viewer();
+            if (!viewer.hasPermission("ultibackup.delete") && !viewer.hasPermission("ultibackup.admin")) {
+                send(viewer, "backup.message.no_permission");
+                return;
+            }
+            send(viewer, backupService.deleteBackup(row) ? "backup.message.deleted" : "backup.message.not_found");
+            refresh(click.session());
         }
-    }
-    
-    /**
-     * Get backup at slot.
-     * <p>
-     * 获取指定槽位的备份。
-     */
-    public BackupMetadata getBackupAtSlot(int slot) {
-        if (slot < 0 || slot >= ITEMS_PER_PAGE) return null;
-        
-        int index = currentPage * ITEMS_PER_PAGE + slot;
-        if (index >= backups.size()) return null;
-        
-        return backups.get(index);
-    }
-    
-    /**
-     * Go to next page.
-     * <p>
-     * 下一页。
-     */
-    public void nextPage() {
-        int totalPages = (int) Math.ceil((double) backups.size() / ITEMS_PER_PAGE);
-        if (currentPage < totalPages - 1) {
-            currentPage++;
-            updateInventory();
+
+        private void refresh(GridSession session) {
+            backups = List.copyOf(backupService.getBackups(targetUuid));
+            session.update(grid());
         }
-    }
-    
-    /**
-     * Go to previous page.
-     * <p>
-     * 上一页。
-     */
-    public void previousPage() {
-        if (currentPage > 0) {
-            currentPage--;
-            updateInventory();
+
+        private void restore(GridClick click, BackupMetadata row) {
+            Player viewer = click.viewer();
+            Player target = Bukkit.getPlayer(targetUuid);
+            if (target == null) {
+                send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
+                return;
+            }
+            switch (backupService.restoreBackup(target, row)) {
+                case SUCCESS -> {
+                    send(viewer, "backup.message.restored");
+                    if (!viewer.equals(target)) {
+                        send(target, "backup.message.restored_by_admin", Arg.string("admin", viewer.getName()));
+                    }
+                    click.session().close();
+                }
+                case CHECKSUM_FAILED -> {
+                    send(viewer, "backup.message.checksum_failed");
+                    send(viewer, "backup.message.checksum_hint");
+                    confirmation.open(viewer, row);
+                }
+                case NOT_FOUND -> send(viewer, "backup.message.not_found");
+                case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
+                case RESTORE_FAILED -> send(viewer, "backup.message.restore_failed");
+            }
         }
-    }
-    
-    /**
-     * Refresh backups list.
-     * <p>
-     * 刷新备份列表。
-     */
-    public void refresh() {
-        backups.clear();
-        backups.addAll(backupService.getBackups(targetUuid));
-        updateInventory();
-    }
-    
-    public Player getViewer() {
-        return viewer;
-    }
-    
-    public UUID getTargetUuid() {
-        return targetUuid;
-    }
-    
-    public String getTargetName() {
-        return targetName;
-    }
-    
-    public BackupService getBackupService() {
-        return backupService;
-    }
-    
-    @Override
-    public Inventory getInventory() {
-        return inventory;
-    }
-    
-    /**
-     * Get i18n message.
-     */
-    private String i18n(String key) {
-        return plugin.i18n(key);
     }
 }

@@ -1,6 +1,5 @@
 package com.ultikits.plugins.backup.entity;
 
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -14,15 +13,13 @@ import lombok.Builder;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
+import java.time.Clock;
 import java.util.Date;
 import java.util.Locale;
 
 /**
  * Backup metadata entity (hot data).
  * Stores only metadata, actual backup content is stored in YAML files.
- * <p>
- * 备份元数据实体（热数据）。
- * 仅存储元数据，实际备份内容存储在 YAML 文件中。
  *
  * @author wisdomme
  * @version 2.0.0
@@ -73,9 +70,6 @@ public class BackupMetadata extends BaseDataEntity<String> {
      * so deleting the cold data file here could leave a row pointing at a missing file when that
      * DELETE fails; {@code BackupService#deleteBackup} removes the file after the row instead
      * (UltiKits/UltiBackup#29).
-     * <p>
-     * 生命周期钩子：刻意不做任何事。框架在执行行的 DELETE 之前触发它，在此删除文件会在 DELETE 失败时留下指向
-     * 已丢失文件的记录；文件改由 {@code BackupService#deleteBackup} 在删除记录之后移除。
      */
     @Override
     public void onDelete() {
@@ -84,8 +78,6 @@ public class BackupMetadata extends BaseDataEntity<String> {
 
     /**
      * Delete the cold data file.
-     * <p>
-     * 删除冷数据文件。
      *
      * @return true if the file is gone afterwards (including when there was none), false if it
      *         exists and could not be deleted
@@ -97,8 +89,6 @@ public class BackupMetadata extends BaseDataEntity<String> {
     
     /**
      * Get the backup file.
-     * <p>
-     * 获取备份文件。
      *
      * @return the backup file, or null if file path is not set
      */
@@ -112,9 +102,6 @@ public class BackupMetadata extends BaseDataEntity<String> {
     /**
      * Generate file path for this backup.
      * Format: backups/{playerUuid}_{timestamp}.yml
-     * <p>
-     * 为此备份生成文件路径。
-     * 格式：backups/{playerUuid}_{timestamp}.yml
      *
      * @return the generated file path
      */
@@ -124,8 +111,6 @@ public class BackupMetadata extends BaseDataEntity<String> {
     
     /**
      * Get formatted backup time string.
-     * <p>
-     * 获取格式化的备份时间字符串。
      *
      * @return formatted time string
      */
@@ -138,9 +123,6 @@ public class BackupMetadata extends BaseDataEntity<String> {
      * Get the language key that labels this backup's reason.
      * The five stored reasons (MANUAL, AUTO, DEATH, QUIT, ADMIN) map to {@code backup.reason.<reason>};
      * a missing or unrecognised reason maps to {@code backup.reason.unknown}.
-     * <p>
-     * 获取标注此备份原因的语言键。五种已存储的原因映射到 {@code backup.reason.<原因>}；
-     * 缺失或无法识别的原因映射到 {@code backup.reason.unknown}。
      *
      * @return the language key
      */
@@ -162,28 +144,15 @@ public class BackupMetadata extends BaseDataEntity<String> {
     }
 
     /**
-     * Get backup reason display text in the server's language.
-     * <p>
-     * 以服务器语言获取备份原因显示文本。
-     *
-     * @param plugin the module whose language catalogue labels the reason
-     * @return reason display text
-     */
-    public String getReasonDisplay(UltiToolsPlugin plugin) {
-        return plugin.i18n(getReasonKey());
-    }
-    
-    /**
      * Create metadata from player.
-     * <p>
-     * 从玩家创建元数据。
      *
      * @param player the player
      * @param reason the backup reason
+     * @param clock the clock supplying the creation time
      * @return the backup metadata
      */
-    public static BackupMetadata fromPlayer(org.bukkit.entity.Player player, String reason) {
-        long timestamp = System.currentTimeMillis();
+    public static BackupMetadata fromPlayer(org.bukkit.entity.Player player, String reason, Clock clock) {
+        long timestamp = clock.millis();
         String uuid = player.getUniqueId().toString();
         
         BackupMetadata metadata = BackupMetadata.builder()
