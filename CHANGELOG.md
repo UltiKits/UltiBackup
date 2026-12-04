@@ -12,7 +12,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Require UltiTools-API 7.1.0 (`api-version: 710`), Paper 26.3, and Java 25. Archive the backup directory and metadata database before upgrading: 6.x cannot restore items saved on the newer server.
 - Switch to MiniMessage catalogues for English and Simplified Chinese. `language: auto` uses each player's client language; `fallback-language` controls console text. Copy customized legacy `lang/` entries to `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` using the [key and placeholder mapping](docs/migration-6x-to-7x.md), then run `/ul reload UltiBackup`. Old overrides are not imported.
 - Backup screens use the framework's Grid controls. The lower inventory can be rearranged, but backup icons and preview copies cannot be taken. On icons, double-click is ignored and a second left-click on the same slot within 250 ms is suppressed. Closing the screen before the next UI tick discards its pending click action.
-- A player-only subcommand run from the console now receives the framework's `Incorrect argument for command` reply. The bare `/backup` reply remains `This command can only be performed in GAME!`.
+- UltiTools-API 7.1.0 hides the entire player-only backup command tree from the console, including bare `/backup` and its aliases. Paper now reports `Unknown or incomplete command` instead of the 6.x in-game-only message. Players with permission can still use the commands in game.
 
 ### Fixed
 

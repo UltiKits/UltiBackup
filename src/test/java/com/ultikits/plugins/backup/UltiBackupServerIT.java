@@ -20,14 +20,14 @@ class UltiBackupServerIT {
             server.assertCommandRegistered(alias);
         }
         assertThat(server.console("backuppaperprobe")).isEqualTo("BackupProbe completed");
-        server.assertNoErrors();
         String log = Files.readString(server.consoleLog());
         assertSoftly(softly -> {
-            softly.assertThat(reply(log, "backup")).contains("This command can only be performed in GAME!");
-            for (String command : BackupPaperProbe.COMMANDS.subList(1, BackupPaperProbe.COMMANDS.size())) {
-                softly.assertThat(reply(log, command)).as("reply to %s", command).contains("Incorrect argument for command");
+            for (String command : BackupPaperProbe.COMMANDS) {
+                softly.assertThat(reply(log, command)).as("reply to %s", command)
+                    .contains("Unknown or incomplete command. See below for error");
             }
         });
+        server.assertNoErrors();
     }
 
     private static String reply(String log, String command) {
