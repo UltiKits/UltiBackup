@@ -4,7 +4,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 
 public final class BackupPaperProbe extends JavaPlugin {
@@ -17,8 +17,11 @@ public final class BackupPaperProbe extends JavaPlugin {
         if (args.length == 1 && args[0].equals("legacy")) {
             try {
                 LegacyBackupProbe.restore();
-            } catch (IOException | ReflectiveOperationException failure) {
-                throw new IllegalStateException("Legacy backup restore probe failed", failure);
+            } catch (AssertionError | Exception failure) {
+                Throwable detail = failure instanceof InvocationTargetException invocation
+                    ? invocation.getTargetException() : failure;
+                sender.sendMessage("Legacy backup restore probe failed: " + detail);
+                return true;
             }
             sender.sendMessage("Legacy backup restored and verified");
             return true;
