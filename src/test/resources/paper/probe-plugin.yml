@@ -5,4 +5,4 @@ api-version: '26.3'
 depend: [UltiTools]
 commands:
   backuppaperprobe:
-    description: Observe backup command replies to the real console
+    description: Verify backup console replies and legacy item restoration on real Paper

@@ -12,13 +12,21 @@ import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,6 +43,11 @@ class BackupTimingTest {
     @ConfigureTestBeans
     static void replaceClock(BeanOverrides beans) {
         beans.replace(UltiBackup.class, Clock.class, Clock.fixed(CAPTURE_TIME, ZoneOffset.UTC));
+    }
+
+    @BeforeEach
+    void resetRetentionLimit() {
+        config.setMaxBackupsPerPlayer(10);
     }
 
     @Test
@@ -115,6 +128,73 @@ class BackupTimingTest {
     }
 
     @Test
+    void overlappingSameInstantWritesCommitInFileCreationOrderBeforePruning(ServerMock server) throws Exception {
+        config.setMaxBackupsPerPlayer(1);
+        var owner = server.addPlayer("ConcurrentOwner");
+        owner.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
+        var older = backups.snapshot(owner, "MANUAL");
+        owner.getInventory().setItem(0, new ItemStack(Material.EMERALD, 7));
+        var newer = backups.snapshot(owner, "AUTO");
+        var olderAtInsert = new CountDownLatch(1);
+        var releaseOlder = new CountDownLatch(1);
+        var committed = new ConcurrentLinkedQueue<String>();
+
+        try (var fault = new StorageFault(backups, (actual, method, arguments) -> {
+            if (!method.getName().equals("insert")) {
+                return StorageFault.run(actual, method, arguments);
+            }
+            BackupMetadata row = (BackupMetadata) arguments[0];
+            if (row.getBackupReason().equals("MANUAL")) {
+                assertThat(row.getBackupFile()).isFile();
+                olderAtInsert.countDown();
+                assertThat(releaseOlder.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+            Object result = StorageFault.run(actual, method, arguments);
+            committed.add(row.getBackupReason());
+            return result;
+        })) {
+            var olderWrite = new FutureTask<>(() -> backups.write(older));
+            var newerWrite = new FutureTask<>(() -> backups.write(newer));
+            Thread olderWriter = Thread.ofPlatform().daemon().start(olderWrite);
+            Thread newerWriter = Thread.ofPlatform().daemon().unstarted(newerWrite);
+            try {
+                assertThat(olderAtInsert.await(5, TimeUnit.SECONDS)).isTrue();
+                newerWriter.start();
+                awaitBlockedOnOrFinished(newerWriter, olderWriter, newerWrite);
+            } finally {
+                releaseOlder.countDown();
+                assertThat(olderWriter.join(Duration.ofSeconds(10))).isTrue();
+                assertThat(newerWriter.join(Duration.ofSeconds(10))).isTrue();
+            }
+
+            BackupMetadata first = olderWrite.get(1, TimeUnit.SECONDS);
+            BackupMetadata second = newerWrite.get(1, TimeUnit.SECONDS);
+            assertThat(committed).containsExactly("MANUAL", "AUTO");
+            assertThat(backups.getBackups(owner.getUniqueId())).extracting(BackupMetadata::getId)
+                .containsExactly(second.getId());
+            assertThat(first.getBackupFile()).doesNotExist();
+            assertThat(backups.verifyChecksum(second)).isTrue();
+            assertThat(backups.loadBackupContent(second).getInventoryItems())
+                .containsExactly(new ItemStack(Material.EMERALD, 7));
+        }
+    }
+
+    private static void awaitBlockedOnOrFinished(Thread contender, Thread holder, FutureTask<?> write)
+            throws InterruptedException {
+        var threads = ManagementFactory.getThreadMXBean();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!write.isDone()) {
+            var info = threads.getThreadInfo(contender.threadId());
+            if (info != null && info.getThreadState() == Thread.State.BLOCKED
+                    && info.getLockOwnerId() == holder.threadId()) {
+                return;
+            }
+            assertThat(System.nanoTime()).as("the contender reaches the write boundary").isLessThan(deadline);
+            Thread.sleep(1);
+        }
+    }
+
+    @Test
     void forceRestoreUsesThePathPersistedForTheSelectedSameInstantSnapshot(ServerMock server) {
         var player = server.addPlayer("RestoreOwner");
         player.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
@@ -146,6 +226,41 @@ class BackupTimingTest {
         assertThat(saved.getFilePath()).endsWith("-1.yml");
         assertThat(Files.readString(original)).isEqualTo("Existing backup from an earlier interrupted write\n");
         assertThat(backups.verifyChecksum(backups.getBackup(saved.getId()))).isTrue();
+    }
+
+    @Test
+    void databaseOutageKeepsTheNewSnapshotWithoutOverwritingAnExistingFile(ServerMock server) throws Exception {
+        var player = server.addPlayer("OutageOwner");
+        player.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
+        BackupMetadata first = backups.createBackup(player, "MANUAL");
+        byte[] original = Files.readAllBytes(first.getBackupFile().toPath());
+        var unconfirmed = new AtomicReference<BackupMetadata>();
+
+        player.getInventory().setItem(0, new ItemStack(Material.EMERALD, 7));
+        try (var fault = new StorageFault(backups, (actual, method, arguments) -> {
+            if (method.getName().equals("query")) {
+                throw new IllegalStateException("database unavailable");
+            }
+            if (method.getName().equals("insert")) {
+                unconfirmed.set((BackupMetadata) arguments[0]);
+                throw new IllegalStateException("database unavailable");
+            }
+            return StorageFault.run(actual, method, arguments);
+        })) {
+            assertThat(backups.createBackup(player, "AUTO")).isNull();
+        }
+
+        var sibling = first.getBackupFile().toPath().resolveSibling(
+            first.getBackupFile().getName().replace(".yml", "-1.yml"));
+        assertThat(sibling).as("a recoverable snapshot survives the outage").isRegularFile();
+        assertThat(Files.readAllBytes(first.getBackupFile().toPath())).isEqualTo(original);
+        BackupMetadata saved = unconfirmed.get();
+        assertThat(saved.getBackupFile().toPath()).isEqualTo(sibling);
+        assertThat(backups.verifyChecksum(saved)).isTrue();
+        assertThat(backups.loadBackupContent(saved).getInventoryItems())
+            .containsExactly(new ItemStack(Material.EMERALD, 7));
+        assertThat(backups.getBackups(player.getUniqueId())).extracting(BackupMetadata::getId)
+            .containsExactly(first.getId());
     }
 
 }

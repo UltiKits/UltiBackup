@@ -14,7 +14,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 @UltiToolsServerTest(alsoInstall = "target/paper-plugins/UltiBackupPaperProbe.jar")
 class UltiBackupServerIT {
     @Test
-    void packagedModuleLoadsAndCommandsRemainPlayerOnly(RealServer server) throws IOException {
+    void packagedModuleLoadsKeepsCommandsPlayerOnlyAndRestoresLegacySnapshot(RealServer server) throws IOException {
         server.assertModuleLoaded("UltiBackup");
         for (String alias : new String[]{"backup", "invbackup", "bk"}) {
             server.assertCommandRegistered(alias);
@@ -27,6 +27,7 @@ class UltiBackupServerIT {
                     .contains("Unknown or incomplete command. See below for error");
             }
         });
+        assertThat(server.console("backuppaperprobe legacy")).isEqualTo("Legacy backup restored and verified");
         server.assertNoErrors();
     }
 

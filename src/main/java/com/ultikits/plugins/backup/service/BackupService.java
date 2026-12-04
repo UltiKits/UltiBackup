@@ -202,10 +202,15 @@ public class BackupService {
     private File saveNewFile(BackupMetadata metadata, BackupContent content) throws IOException {
         String base = metadata.generateFilePath();
         String prefix = base.substring(0, base.length() - ".yml".length()) + "-";
-        long sequence = dataOperator.query()
-            .where("player_uuid").eq(metadata.getPlayerUuid())
-            .and("backup_time").eq(metadata.getBackupTime())
-            .list().stream().mapToLong(BackupService::fileSequence).max().orElse(-1) + 1;
+        long sequence;
+        try {
+            sequence = dataOperator.query()
+                .where("player_uuid").eq(metadata.getPlayerUuid())
+                .and("backup_time").eq(metadata.getBackupTime())
+                .list().stream().mapToLong(BackupService::fileSequence).max().orElse(-1) + 1;
+        } catch (RuntimeException unavailable) {
+            sequence = 0;
+        }
         while (true) {
             String path = sequence == 0 ? base : prefix + sequence + ".yml";
             File file = new File(bukkitPlugin.getDataFolder(), path);

@@ -223,7 +223,7 @@
                         <version>3.2.0</version>
                         <executions>
                             <execution>
-                                <id>stage-paper-console-probe</id>
+                                <id>stage-paper-probe</id>
                                 <phase>pre-integration-test</phase>
                                 <goals><goal>run</goal></goals>
                                 <configuration>
@@ -231,7 +231,7 @@
                                         <mkdir dir="${project.build.directory}/paper-plugins"/>
                                         <jar destfile="${project.build.directory}/paper-plugins/UltiBackupPaperProbe.jar">
                                             <fileset dir="${project.build.testOutputDirectory}"
-                                                     includes="com/ultikits/plugins/backup/paper/BackupPaperProbe.class"/>
+                                                     includes="com/ultikits/plugins/backup/paper/*.class,legacy/paper-1.21.11-backup.yml"/>
                                             <zipfileset file="${project.basedir}/src/test/resources/paper/probe-plugin.yml"
                                                         fullpath="plugin.yml"/>
                                         </jar>
