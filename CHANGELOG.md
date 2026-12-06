@@ -18,6 +18,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Fix a 6.x defect that let a second backup for the same player in the same millisecond overwrite the first. Colliding backups use separate files; when the retention limit is reached, the newer backup wins a timestamp tie. Existing files, backup timestamps, YAML, checksums, and database columns are unchanged.
 - 修复 6.x 中同一玩家在同一毫秒创建第二份备份会覆盖第一份的问题。撞名时分别保存；达到保留上限时，同毫秒优先保留较新的一份。既有文件、备份时间、YAML、校验方式和数据库列不变。
+- Force restore now checks again, when Confirm is clicked, that the target is still online on the same connection. If the target left (or left and rejoined) while the confirmation screen was open, the admin sees the existing "player is offline" message and nothing is restored or logged. Before, the restore was applied to the departed player object, had no effect, and was still reported and logged as a success.
+- 强制恢复在点击确认时重新检查目标是否仍以同一连接在线。确认界面打开期间目标下线（或下线后重连）时，管理员看到原有的「玩家不在线」提示，不执行恢复、不记日志。此前恢复会写到已离开的玩家对象上，不生效，却仍提示并记录为成功。
 
 ## [2.0.0] - 2026-10-21
 

@@ -64,6 +64,12 @@ public class ForceRestoreConfirmPage {
     }
 
     private void restore(Player viewer, Player target, BackupMetadata row) {
+        // The target may have left (or left and rejoined) while the page was open; a restore
+        // applied to the stale Player object would be lost, so only the same live connection counts.
+        if (Bukkit.getPlayer(target.getUniqueId()) != target) {
+            send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
+            return;
+        }
         switch (backupService.forceRestore(target, row)) {
             case SUCCESS -> {
                 send(viewer, "backup.message.force_restored");
