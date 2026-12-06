@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ForceRestoreConfirmPageTest {
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupService service;
+    @Autowired private BackupConfig config;
     @Autowired private Messages messages;
     @Autowired private ItemRenderer renderer;
     private TestStorage fixture;
@@ -64,6 +65,7 @@ class ForceRestoreConfirmPageTest {
     void setUp(ServerMock mockServer) {
         fixture = (TestStorage) service;
         fixture.result = RestoreResult.SUCCESS;
+        fixture.config = config;
         fixture.restoredTo = null;
         fixture.restored = null;
         server = mockServer;
@@ -165,6 +167,37 @@ class ForceRestoreConfirmPageTest {
     }
 
     @Test
+    void targetLeavesBeforeConfirmDoesNotRestoreOrReportSuccess() {
+        try (var log = new BackupTestLog()) {
+            GridSession session = open(row);
+            target.disconnect();
+            click(23);
+            assertThat(fixture.restored).isNull();
+            assertMessage(viewer, "backup.message.player_offline", Arg.string("player", "Target"));
+            assertThat(viewer.nextComponentMessage()).isNull();
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+            assertThat(session.isOpen()).isFalse();
+        }
+    }
+
+    @Test
+    void targetRejoinsBeforeConfirmDoesNotRestoreToTheNewConnection() {
+        try (var log = new BackupTestLog()) {
+            GridSession session = open(row);
+            target.disconnect();
+            var rejoined = new PlayerMock(server, "Target", target.getUniqueId());
+            server.addPlayer(rejoined);
+            drain(rejoined);
+            click(23);
+            assertThat(fixture.restored).isNull();
+            assertMessage(viewer, "backup.message.player_offline", Arg.string("player", "Target"));
+            assertThat(rejoined.nextComponentMessage()).isNull();
+            assertThat(log.messages(Level.WARNING)).isEmpty();
+            assertThat(session.isOpen()).isFalse();
+        }
+    }
+
+    @Test
     void displaysWarningAndBackupDetails() {
         var icon = open(row).current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
         var displayed = renderer.render(icon, viewer);
@@ -231,6 +264,12 @@ class ForceRestoreConfirmPageTest {
         private RestoreResult result;
         private Player restoredTo;
         private BackupMetadata restored;
+        private BackupConfig config;
+
+        @Override
+        public BackupConfig getConfig() {
+            return config;
+        }
 
         @Override
         public RestoreResult forceRestore(Player player, BackupMetadata metadata) {
