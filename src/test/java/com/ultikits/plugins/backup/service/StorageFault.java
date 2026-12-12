@@ -40,9 +40,13 @@ public final class StorageFault implements AutoCloseable {
 
     /** A FIFO barrier lets tests inspect storage without racing a write or its retention pass. */
     public static void awaitWrites(BackupService service) throws Exception {
+        writer(service).submit(() -> {}).get(10, TimeUnit.SECONDS);
+    }
+
+    static ExecutorService writer(BackupService service) throws ReflectiveOperationException {
         Field writer = BackupService.class.getDeclaredField("writer");
         writer.setAccessible(true);
-        ((ExecutorService) writer.get(service)).submit(() -> {}).get(10, TimeUnit.SECONDS);
+        return (ExecutorService) writer.get(service);
     }
 
     @Override
