@@ -9,6 +9,8 @@ import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
+import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
 import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
@@ -88,13 +90,102 @@ class BackupServiceTest {
     }
 
     @Test
-    void queriesByUuidAndOrdersNewestFirstEvenWhenStoredOutOfOrder() {
+    void upgradesLegacyBackupTable() throws Exception {
+        var owner = player("Owner", true);
+        var legacy = create(owner, "MANUAL");
+        var manager = (JdbcTransactionManager) module.getContext().getBean(TransactionManager.class);
+        manager.begin();
+        try (var statement = manager.getConnection().createStatement()) {
+            statement.executeUpdate("ALTER TABLE backup_metadata DROP COLUMN server_id");
+        } finally {
+            manager.commit();
+        }
+
+        service.init();
+        assertThat(create(owner, "AUTO")).as("first backup after upgrade").isNotNull();
+        assertThat(rows.getById(legacy.getId()).getServerId()).isNull();
+        assertThat(service.getBackup(legacy.getId()).getServerId()).isEqualTo(legacy.getServerId());
+        service.init();
+        assertThat(service.getBackups(owner.getUniqueId())).hasSize(2);
+    }
+
+    @Test
+    void sharedDatabaseAdoptsVerifiedLocalContentOnlyOnRead() {
+        var owner = player("Owner", true);
+        var saved = create(owner, "MANUAL");
+        rows.delById(saved.getId());
+        var legacy = row(owner, 1000);
+        legacy.setFilePath(saved.getFilePath());
+        legacy.setChecksum(saved.getChecksum());
+        rows.insert(legacy);
+        config.setMaxBackupsPerPlayer(1);
+        create(owner, "AUTO");
+        assertThat(rows.getById(legacy.getId()).getServerId()).isNull();
+        assertThat(service.getBackup(legacy.getId())).isNotNull();
+        assertThat(rows.getById(legacy.getId()).getServerId()).isEqualTo(saved.getServerId());
+    }
+
+    @Test
+    void sharedDatabaseDoesNotAdoptAnUnrelatedFileAtTheSamePath() {
+        var owner = player("Owner", true);
+        var local = create(owner, "MANUAL");
+        var remote = row(owner, 1000);
+        remote.setFilePath(local.getFilePath());
+        remote.setChecksum("different");
+        rows.insert(remote);
+        assertThat(service.getBackups(owner.getUniqueId())).extracting(BackupMetadata::getId)
+            .containsExactly(local.getId());
+        assertThat(service.forceRestore(owner, remote)).isEqualTo(NOT_FOUND);
+        assertThat(rows.getById(remote.getId()).getServerId()).isNull();
+        assertThat(service.deleteBackup(remote)).isFalse();
+        assertThat(local.getBackupFile()).isFile();
+    }
+
+    @Test
+    void sharedDatabaseRetentionLeavesRemoteLegacyRowsAlone() {
+        var owner = player("Owner", true);
+        var remote = row(owner, 1000);
+        rows.insert(remote);
+        config.setMaxBackupsPerPlayer(1);
+        var local = create(owner, "AUTO");
+        assertThat(rows.getById(remote.getId())).as("remote legacy row after pruning").isNotNull();
+        assertThat(service.getBackups(owner.getUniqueId())).extracting(BackupMetadata::getId)
+            .containsExactly(local.getId());
+        assertThat(service.getBackup(remote.getId())).isNull();
+        assertThat(service.deleteBackup(remote)).isFalse();
+    }
+
+    @Test
+    void sharedDatabaseRejectsAnotherServerEvenWithIdenticalFiles() throws Exception {
+        var owner = player("Owner", true);
+        var saved = create(owner, "MANUAL");
+        service.init();
+        assertThat(service.getBackup(saved.getId())).isNotNull();
+        // Simulate a different installation with a copy of the same content.
+        Files.deleteIfExists(service.getBackupsDirectory().toPath().resolveSibling("backup-server-id"));
+        service.init();
+        assertThat(service.getBackups(owner.getUniqueId())).isEmpty();
+        assertThat(service.getBackup(saved.getId())).isNull();
+        assertThat(service.restoreBackup(owner, saved)).isEqualTo(NOT_FOUND);
+        assertThat(service.forceRestore(owner, saved)).isEqualTo(NOT_FOUND);
+        assertThat(service.deleteBackup(saved.getId())).isFalse();
+        assertThat(service.deleteBackup(saved)).isFalse();
+        config.setMaxBackupsPerPlayer(1);
+        assertThat(create(owner, "AUTO")).isNotNull();
+        assertThat(rows.getById(saved.getId())).isNotNull();
+        assertThat(saved.getBackupFile()).isFile();
+    }
+
+    @Test
+    void queriesByUuidAndOrdersNewestFirstEvenWhenStoredOutOfOrder() throws Exception {
         var owner = player("Owner", true);
         var sameNameRow = row(owner, 4000);
         sameNameRow.setPlayerUuid(UUID.randomUUID().toString());
         rows.insert(sameNameRow);
         for (long millis : new long[]{1000, 3000, 2000}) {
-            rows.insert(row(owner, millis));
+            var local = row(owner, millis);
+            local.setServerId(localServerId());
+            rows.insert(local);
         }
         assertThat(service.getBackups(owner.getUniqueId())).extracting(BackupMetadata::getBackupTime)
             .containsExactly(3000L, 2000L, 1000L);
@@ -108,9 +199,9 @@ class BackupServiceTest {
     }
 
     @Test
-    void absentMetadataOrPathIsRejected() {
+    void absentMetadataOrPathIsRejected() throws Exception {
         var player = player("Owner", true);
-        var withoutPath = BackupMetadata.builder().build();
+        var withoutPath = BackupMetadata.builder().serverId(localServerId()).build();
         assertThat(service.restoreBackup(player, null)).isEqualTo(NOT_FOUND);
         assertThat(service.restoreBackup(player, withoutPath)).isEqualTo(CHECKSUM_FAILED);
         assertThat(service.forceRestore(player, null)).isEqualTo(NOT_FOUND);
@@ -374,6 +465,10 @@ class BackupServiceTest {
         player.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.auto", allowed);
         online.add(player);
         return player;
+    }
+
+    private String localServerId() throws Exception {
+        return Files.readString(service.getBackupsDirectory().toPath().resolveSibling("backup-server-id"));
     }
 
     private BackupMetadata row(PlayerMock owner, long timestamp) {
