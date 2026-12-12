@@ -112,9 +112,9 @@ class BackupListenerTest {
                     click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
                 }
             }
+            assertThat(inserted.get(5, TimeUnit.SECONDS)).as(reason).isNotSameAs(serverThread);
             StorageFault.awaitWrites(backups);
             time.advanceTicks(2);
-            assertThat(inserted.get(5, TimeUnit.SECONDS)).as(reason).isNotSameAs(serverThread);
         } finally {
             config.setAutoBackupEnabled(false);
         }
