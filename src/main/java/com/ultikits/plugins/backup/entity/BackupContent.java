@@ -222,7 +222,9 @@ public class BackupContent {
 
     /** Check the same snapshot that is parsed, without rejecting a forced restore on mismatch. */
     public static LoadedBackup loadFromFile(File file, String expectedChecksum) throws IOException {
-        String source = expectedChecksum == null ? null : Files.readString(file.toPath(), StandardCharsets.UTF_8);
+        // Match Paper's UTF-8 replacement decoding even when a comment contains malformed bytes.
+        String source = expectedChecksum == null ? null
+            : new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
         // Not YamlConfiguration#loadConfiguration: for a body it cannot parse, that logs and returns
         // an EMPTY configuration, every part then reads as blank, and a restore would clear the
         // player's inventory and apply nothing (UltiKits/UltiBackup#21). A file this module wrote

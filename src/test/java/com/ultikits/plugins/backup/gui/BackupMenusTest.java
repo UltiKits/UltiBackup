@@ -169,6 +169,21 @@ class BackupMenusTest {
         }
     }
 
+    @Test
+    void forceRestoreAcceptsMalformedUtf8InComment() throws Exception {
+        confirmation.open(owner, saved);
+        time.advanceTicks(2);
+        Files.write(saved.getBackupFile().toPath(), new byte[] {'#', ' ', (byte) 0xff, '\n'},
+            StandardOpenOption.APPEND);
+        assertThat(backups.loadBackupContent(saved)).isNotNull();
+        assertThat(backups.verifyChecksum(saved)).isFalse();
+
+        click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+        new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.force_restored"));
+    }
+
     private Inventory top() {
         return owner.getOpenInventory().getTopInventory();
     }
