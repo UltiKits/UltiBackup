@@ -12,6 +12,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -31,6 +32,18 @@ class BackupCommandHelpTest {
         assertThat(Arrays.stream(BackupCommand.class.getDeclaredMethods())
             .map(method -> method.getAnnotation(CmdMapping.class)).filter(Objects::nonNull)
             .map(CmdMapping::format)).doesNotContain("help");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "en, Checksum verification only controls the warning. Confirm to force restore.",
+        "zh, 校验结果仅用于提示，确认后强制恢复。"
+    })
+    void forceRestoreHelpExplainsTheChecksumPrompt(String language, String explanation, ServerMock server) {
+        var player = server.addPlayer();
+        player.setLocale(Locale.forLanguageTag(language));
+        var help = messages.render(messages.key("backup.help.restore_force"), player);
+        assertThat(PlainTextComponentSerializer.plainText().serialize(help)).endsWith(explanation);
     }
 
     @ParameterizedTest
