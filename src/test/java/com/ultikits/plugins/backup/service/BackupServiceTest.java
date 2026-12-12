@@ -42,6 +42,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 import static com.ultikits.plugins.backup.service.BackupService.RestoreResult.*;
@@ -264,7 +266,7 @@ class BackupServiceTest {
     }
 
     @Test
-    void automaticBackupsRemainSyncAndIgnoreLegacyInterval() throws Exception {
+    void automaticBackupsWriteAfterScheduledCaptureAndIgnoreLegacyInterval() throws Exception {
         var first = player("First", true);
         var second = player("Second", true);
         var denied = player("Denied", false);
@@ -282,6 +284,8 @@ class BackupServiceTest {
             time.advanceTicksFor(19, schedule);
             assertThat(service.getBackups(first.getUniqueId())).isEmpty();
             time.advanceTicksFor(1, schedule);
+            StorageFault.awaitWrites(service);
+            time.advanceTicks(1);
             for (var allowed : List.of(first, second)) {
                 assertThat(service.getBackups(allowed.getUniqueId())).singleElement().satisfies(row -> {
                     assertThat(row.getBackupReason()).isEqualTo("AUTO");
@@ -295,11 +299,52 @@ class BackupServiceTest {
     }
 
     @Test
-    void autoBackupWithZeroSuccessfulWritesDoesNotLogCompletion() {
+    void overlappingAutoRoundSkipsOnlyScheduledSnapshots() throws Exception {
+        var owner = player("Owner", true);
+        player("Other", true);
+        config.setAutoBackupEnabled(true);
+        var reasons = new ArrayList<String>();
+        var secondInsert = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var log = new BackupTestLog(); var fault = new StorageFault(service, (actual, method, args) -> {
+            if (method.getName().equals("insert")) {
+                reasons.add(((BackupMetadata) args[0]).getBackupReason());
+                if (reasons.size() == 2) {
+                    secondInsert.countDown();
+                    release.await(10, TimeUnit.SECONDS);
+                }
+            }
+            return StorageFault.run(actual, method, args);
+        })) {
+            service.autoBackupAll();
+            try {
+                assertThat(secondInsert.await(5, TimeUnit.SECONDS)).isTrue();
+                service.createBackupAsync(owner, "DEATH");
+                service.autoBackupAll();
+                service.createBackupAsync(owner, "QUIT");
+                service.createBackupAsync(owner, "MANUAL", ignored -> {});
+                service.saveAllOnlinePlayersAsync(ignored -> {});
+            } finally {
+                release.countDown();
+            }
+            StorageFault.awaitWrites(service);
+            service.autoBackupAll();
+            StorageFault.awaitWrites(service);
+            assertThat(reasons).containsExactly("AUTO", "AUTO", "DEATH", "QUIT", "MANUAL",
+                "ADMIN", "ADMIN", "AUTO", "AUTO");
+            assertThat(log.messages(Level.WARNING)).containsExactly(
+                ConsoleText.render(messages, "backup.log.auto_skipped", Arg.number("count", 1)));
+        }
+    }
+
+    @Test
+    void autoBackupWithZeroSuccessfulWritesDoesNotLogCompletion() throws Exception {
         config.setAutoBackupEnabled(true);
         player("Denied", false);
         try (var log = new BackupTestLog()) {
             service.autoBackupAll();
+            StorageFault.awaitWrites(service);
+            new TestTime(server).advanceTicks(1);
             assertThat(log.messages(Level.INFO)).isEmpty();
         }
     }

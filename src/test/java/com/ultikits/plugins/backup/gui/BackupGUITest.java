@@ -317,12 +317,12 @@ class BackupGUITest {
         }
 
         @Override
-        public BackupMetadata createBackup(Player player, String reason) {
+        public void createBackupAsync(Player player, String reason, java.util.function.Consumer<BackupMetadata> callback) {
             createdFor = player;
             createdReason = reason;
             creations++;
             rows = afterCreate;
-            return BackupMetadata.builder().build();
+            callback.accept(BackupMetadata.builder().build());
         }
 
         @Override
@@ -332,9 +332,9 @@ class BackupGUITest {
         }
 
         @Override
-        public boolean deleteBackup(BackupMetadata metadata) {
+        public void deleteBackupAsync(BackupMetadata metadata, java.util.function.Consumer<Boolean> callback) {
             rows = afterDelete;
-            return true;
+            callback.accept(true);
         }
     }
 }

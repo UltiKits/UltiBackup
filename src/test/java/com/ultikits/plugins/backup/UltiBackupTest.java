@@ -40,9 +40,9 @@ class UltiBackupTest {
     }
 
     @Test
-    @DisplayName("declares no onUnregister()/onReload() hook: the log-only overrides are deleted, not renamed")
-    void declaresNoLifecycleHooks() {
-        assertThat(declaredMethodNames()).doesNotContain("onUnregister", "onReload");
+    @DisplayName("configuration reload stays with the framework")
+    void declaresNoReloadHook() {
+        assertThat(declaredMethodNames()).doesNotContain("onReload");
     }
 
     @Test

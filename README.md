@@ -65,6 +65,9 @@ backup_enderchest: true        # 是否备份末影箱
 backup_exp: true               # 是否备份经验值
 ```
 
+> 上一轮定时备份仍有写入未完成时，跳过本轮，并记录一条包含上轮剩余写入数的警告。下一次定时检查时若已完成，则照常备份。死亡、退出、手动和管理员备份仍按提交顺序排队。
+> If a scheduled round is still writing, the next round is skipped with one warning showing the number of unfinished writes from that round. The next interval checks again. Death, quit, manual and admin backups still queue in submission order.
+
 > **自动备份间隔的键已更改 / The automatic-backup interval key changed.** 自动备份现在按
 > `auto_backup.interval_seconds`（秒，默认 1800）执行，并可通过 `/ul reload` 生效。旧的分钟键
 > `auto_backup.interval` 不再生效，也不会被改写或换算：若它不是默认值 30，模块会在加载时以及每次 `/ul reload` 后警告一次。请改用新键设置间隔。
@@ -111,10 +114,12 @@ backup_exp: true               # 是否备份经验值
 
 | 权限 | 描述 | 默认 |
 |------|------|------|
-| `ultibackup.use` | 使用备份功能 | true |
-| `ultibackup.create` | 创建手动备份 | true |
-| `ultibackup.delete` | 删除备份 | true |
-| `ultibackup.auto` | 享受自动备份 | true |
+| `ultibackup.use` | 使用备份功能 | op |
+| `ultibackup.create` | 创建手动备份 | op |
+| `ultibackup.delete` | 删除备份 | op |
+| `ultibackup.auto` | 享受自动备份 | op |
+
+默认仅 OP 拥有以上权限。启用定时、死亡或退出备份不会自动授予玩家权限。普通玩家需要单独获得 `ultibackup.auto`。例如，使用 LuckPerms 时，在控制台执行 `lp group default permission set ultibackup.auto true`，即可让默认组享受已启用的自动备份，无需授予查看、手动创建或删除权限。
 
 ### 管理员权限
 
@@ -203,7 +208,7 @@ complete: true
 ### 备份列表
 
 - 分页显示所有备份（每页 45 个）
-- 左键点击恢复，右键点击删除
+- 左键点击恢复。右键删除会与备份写入按提交顺序在后台执行。等待结果时可以继续游戏。界面仍打开时会显示删除结果并刷新，已被清理的备份会提示不存在。
 - 显示备份时间、原因、位置信息
 
 ### 备份预览
@@ -279,7 +284,7 @@ complete: true
 > 修改配置文件中的 `max_backups_per_player` 值。
 
 **Q: 自动备份会影响服务器性能吗？**
-> 备份操作使用异步执行，对服务器性能影响很小。
+> 定时、死亡、退出、命令和背包界面创建备份时，服务器主线程读取并序列化玩家状态。在线玩家较多时，采集快照仍会占用主线程时间。文件写入、数据库写入和旧备份清理由一个后台线程按提交顺序执行。界面在写入成功后刷新，正常停服会等待排队的写入完成。
 
 ## 🤝 贡献
 

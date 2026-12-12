@@ -141,7 +141,7 @@ and again in its
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.gui.backup-browser | Paginated Grid (45-per-page) listing the target player's backups, newest first; left-click restores, shift+left-click previews, right-click deletes with `ultibackup.delete` or `ultibackup.admin`. The row is removed before the file; an already-removed row shows `Backup not found!`. Slot 47 creates a backup; slots 45/53 navigate. Creating the first backup refreshes the same browser (`UltiKits/UltiBackup#39`) | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
+| ultibackup.gui.backup-browser | Paginated Grid (45-per-page) listing the target player's backups, newest first; left-click restores, shift+left-click previews, right-click queues deletion behind earlier writes with `ultibackup.delete` or `ultibackup.admin`. The server thread reports the result and refreshes only the still-open browser. The row is removed before the file; an already-removed row shows `Backup not found!`. Slot 47 captures a snapshot on the server thread and refreshes the still-open browser after a successful asynchronous write; slots 45/53 navigate. Creating the first backup refreshes the same browser (`UltiKits/UltiBackup#39`) | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
 | ultibackup.gui.backup-preview | Read-only Grid with inventory, armor+offhand and ender-chest tabs. Preview items cannot be taken or used to change the backup; Close only closes the inventory | gui | shift+left-click a backup item in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#open |
 | ultibackup.gui.force-restore-confirm | A Grid warns about a checksum failure. Confirm skips checksum verification, not validation of the data to be applied. Invalid or incomplete file structure is refused as a load failure. If a part that is not empty cannot be decoded (including out-of-range slots) or the experience values to apply are invalid, the restore fails without changing any part of the player state (`UltiKits/UltiBackup#21`). Cancel does not restore anything | gui | `/backup restore <number> force`, or left-click a backup with a failed checksum in the browser. Plain `/backup restore <number>` only reports that a checksum failed | n/a | n/a | player | detailed | ForceRestoreConfirmPage#open, BackupContent#restoreToPlayer |
 
@@ -158,15 +158,18 @@ and again in its
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.event.auto-backup-on-death | Automatically create a backup (reason `DEATH`) for a player who dies, before death drops are processed, provided the player holds `ultibackup.auto` and `auto_backup.on_death` is enabled | event | die while holding `ultibackup.auto` and `auto_backup.on_death: true` | n/a | n/a | internal | brief | BackupListener#onPlayerDeath |
-| ultibackup.event.auto-backup-on-quit | Automatically create a backup (reason `QUIT`) for a player who disconnects, provided the player holds `ultibackup.auto` and `auto_backup.on_quit` is enabled | event | quit the server while holding `ultibackup.auto` and `auto_backup.on_quit: true` | n/a | n/a | internal | brief | BackupListener#onPlayerQuit |
+| ultibackup.event.auto-backup-on-death | Capture a dying player’s inventory on the server thread before drops and write the `DEATH` backup asynchronously, provided the player holds `ultibackup.auto` and `auto_backup.on_death` is enabled | event | die while holding `ultibackup.auto` and `auto_backup.on_death: true` | n/a | n/a | internal | brief | BackupListener#onPlayerDeath |
+| ultibackup.event.auto-backup-on-quit | Capture the disconnecting player on the server thread and write the `QUIT` backup asynchronously, provided the player holds `ultibackup.auto` and `auto_backup.on_quit` is enabled | event | quit the server while holding `ultibackup.auto` and `auto_backup.on_quit: true` | n/a | n/a | internal | brief | BackupListener#onPlayerQuit |
 
 ## Lifecycle Hooks
 
 As of UltiTools 6.3.0 the framework's `reloadSelf()` and `unregisterSelf()` are `final` template
-methods. This module's former overrides of both only logged a line, so they were deleted rather
-than renamed (`UltiKits/UltiBackup#14`): it has no `onReload()` or `onUnregister()` hook, and
-prints no reload or unload line of its own. `ConfigManager#reloadConfigs` re-initialises, in place,
+methods. The log-only overrides were removed in `UltiKits/UltiBackup#14`. Reload still has no
+module hook. Creation and browser deletion share one FIFO writer. On shutdown,
+`UltiBackup#onUnregister` calls `BackupService#finishWrites` before the framework withdraws
+translations, so pending write logs retain player names and paths. The service also closes the
+writer at container destruction if it has not already drained.
+`ConfigManager#reloadConfigs` re-initialises, in place,
 the same `BackupConfig` instance the container injected into `BackupService`, and `BackupService`
 reads its getters at call time, so `/ul reload UltiBackup` (or bare `/ul reload`, which reloads every
 module) changes what the next backup does. The row is `event`-Kind because the reload is a framework
@@ -182,7 +185,7 @@ the defect, not this behaviour).
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.task.auto-backup-all | Automatically create a backup (reason `AUTO`) for every online player who holds `ultibackup.auto`, every `auto_backup.interval_seconds` seconds (default 1800, the old 30 minutes), provided `auto_backup.enabled` is true at that run; the first automatic backup comes one interval after the module loads, not at load. `/ul reload` applies a changed interval keeping the task's place in its cycle (never earlier, never postponed); an out-of-range value at reload is refused by the framework, which keeps the running interval and reports the reload as partial. The old minutes key `auto_backup.interval` no longer drives it (UltiTools 6.3.0 release preparation; before, a one-minute tick counted toward that key, `UltiKits/UltiBackup#24`) | scheduled | the framework's config-bound `@Scheduled` on `BackupService#autoBackupIfEnabled` (period and first delay both `auto_backup.interval_seconds`, sync), while the server is up | n/a | n/a | internal | brief | BackupService#autoBackupIfEnabled, BackupService#autoBackupAll |
+| ultibackup.task.auto-backup-all | Capture on the server thread and write a backup asynchronously (reason `AUTO`) for every online player who holds `ultibackup.auto`, every `auto_backup.interval_seconds` seconds (default 1800, the old 30 minutes), provided `auto_backup.enabled` is true and the prior scheduled round has finished. An overlapping round skips capture and logs one warning with the unfinished scheduled write count. Death, quit, manual and admin backups still queue in FIFO order; the first automatic backup comes one interval after the module loads, not at load. `/ul reload` applies a changed interval keeping the task's place in its cycle (never earlier, never postponed); an out-of-range value at reload is refused by the framework, which keeps the running interval and reports the reload as partial. The old minutes key `auto_backup.interval` no longer drives it (UltiTools 6.3.0 release preparation; before, a one-minute tick counted toward that key, `UltiKits/UltiBackup#24`) | scheduled | the framework's config-bound `@Scheduled` on `BackupService#autoBackupIfEnabled` (period and first delay both `auto_backup.interval_seconds`, sync), while the server is up | n/a | n/a | internal | brief | BackupService#autoBackupIfEnabled, BackupService#autoBackupAll |
 
 ## Data Persistence
 
