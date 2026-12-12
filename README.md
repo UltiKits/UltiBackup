@@ -111,10 +111,12 @@ backup_exp: true               # 是否备份经验值
 
 | 权限 | 描述 | 默认 |
 |------|------|------|
-| `ultibackup.use` | 使用备份功能 | true |
-| `ultibackup.create` | 创建手动备份 | true |
-| `ultibackup.delete` | 删除备份 | true |
-| `ultibackup.auto` | 享受自动备份 | true |
+| `ultibackup.use` | 使用备份功能 | op |
+| `ultibackup.create` | 创建手动备份 | op |
+| `ultibackup.delete` | 删除备份 | op |
+| `ultibackup.auto` | 享受自动备份 | op |
+
+默认仅 OP 拥有以上权限。启用定时、死亡或退出备份不会自动授予玩家权限。普通玩家需要单独获得 `ultibackup.auto`。例如，使用 LuckPerms 时，在控制台执行 `lp group default permission set ultibackup.auto true`，即可让默认组享受已启用的自动备份，无需授予查看、手动创建或删除权限。
 
 ### 管理员权限
 
