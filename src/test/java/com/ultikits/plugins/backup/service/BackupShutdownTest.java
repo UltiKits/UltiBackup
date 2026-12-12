@@ -1,5 +1,6 @@
 package com.ultikits.plugins.backup.service;
 
+import com.ultikits.plugins.backup.BackupTestLog;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -47,7 +49,7 @@ class BackupShutdownTest {
         var worker = new AtomicReference<Thread>();
         var committed = new ArrayList<String>();
         var last = new ItemStack(Material.EMERALD);
-        try (var fault = new StorageFault(backups, (actual, method, args) -> {
+        try (var log = new BackupTestLog(); var fault = new StorageFault(backups, (actual, method, args) -> {
             if (!method.getName().equals("insert")) {
                 return StorageFault.run(actual, method, args);
             }
@@ -76,6 +78,8 @@ class BackupShutdownTest {
             worker.get().join(5000);
             assertThat(uncaught.get()).isNull();
             assertThat(committed).containsExactly("DEATH", "MANUAL", "QUIT");
+            assertThat(log.messages(Level.INFO)).hasSize(3).allSatisfy(line ->
+                assertThat(line).contains("Owner", "backups/", ".yml"));
         }
 
         var rows = backups.getBackups(player.getUniqueId());

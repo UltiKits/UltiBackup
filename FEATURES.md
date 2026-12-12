@@ -164,11 +164,12 @@ and again in its
 ## Lifecycle Hooks
 
 As of UltiTools 6.3.0 the framework's `reloadSelf()` and `unregisterSelf()` are `final` template
-methods. This module's former overrides of both only logged a line, so they were deleted rather
-than renamed (`UltiKits/UltiBackup#14`): it has no `onReload()` or `onUnregister()` hook, and
-prints no reload or unload line of its own. All creation triggers share a single FIFO writer for
-files, metadata and retention. On normal shutdown, `BackupService#finishWrites` drains it via
-`@PreDestroy`. `ConfigManager#reloadConfigs` re-initialises, in place,
+methods. The log-only overrides were removed in `UltiKits/UltiBackup#14`. Reload still has no
+module hook. Creation and browser deletion share one FIFO writer. On shutdown,
+`UltiBackup#onUnregister` calls `BackupService#finishWrites` before the framework withdraws
+translations, so pending write logs retain player names and paths. The service also closes the
+writer at container destruction if it has not already drained.
+`ConfigManager#reloadConfigs` re-initialises, in place,
 the same `BackupConfig` instance the container injected into `BackupService`, and `BackupService`
 reads its getters at call time, so `/ul reload UltiBackup` (or bare `/ul reload`, which reloads every
 module) changes what the next backup does. The row is `event`-Kind because the reload is a framework

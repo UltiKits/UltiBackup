@@ -1,5 +1,6 @@
 package com.ultikits.plugins.backup;
 
+import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -19,6 +20,15 @@ import com.ultikits.ultitools.text.Messages;
 public class UltiBackup extends UltiToolsPlugin {
     @Autowired
     private Messages messages;
+
+    @Autowired
+    private BackupService backups;
+
+    @Override
+    protected void onUnregister() {
+        // Complete write logs while the module's message catalogue is still registered.
+        backups.finishWrites();
+    }
 
     @Override
     public boolean registerSelf() {
