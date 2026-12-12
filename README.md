@@ -201,7 +201,7 @@ complete: true
 `expLevel`/`expProgress` are written only when `backup_exp` was on for that backup; `format` is always the first key and `complete` always the last, so a file with `format` that does not end with `complete` is refused as incomplete. A file without `format` was written by an earlier version and still loads. /
 仅当备份时开启了 `backup_exp` 才写入 `expLevel`/`expProgress`；`format` 始终是第一个键，`complete` 始终是最后一个键，因此带有 `format` 却不以 `complete` 结尾的文件会被视为不完整而拒绝。不带 `format` 的文件由早期版本写入，仍可加载。
 
-恢复时自动验证校验和，检测到不匹配时提示用户选择强制恢复。
+普通恢复命令和备份菜单都会在恢复前验证校验和。校验和不匹配时，普通命令会停止恢复并发出警告，建议使用强制恢复。要强制恢复，请另行执行 `/backup restore <编号> force`。如果是在备份菜单中恢复，校验和不匹配时会打开确认窗口。强制恢复命令也会打开该窗口。确认强制恢复时，系统会校验实际读取的备份内容。校验和不匹配不会阻止强制恢复。恢复成功后，聊天消息和审计日志都会显示校验结果。
 
 ## 🖼️ GUI 预览
 
@@ -243,7 +243,7 @@ complete: true
 要覆盖内置文案，请在 `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` 中写入要替换的键，再执行 `/ul reload UltiBackup`。
 升级不会自动导入 `lang/` 中的自定义内容；按[旧文案对照表](docs/migration-6x-to-7x.md)迁移键名、MiniMessage 颜色和命名参数。
 
-升级前请另存备份目录与元数据库。7.x 写出的物品数据不能用 6.x 恢复；回退时请使用升级前另存的副本。
+升级前请另存备份目录、元数据库和已有的 `plugins/UltiTools/backup-server-id` 文件。7.x 写出的物品数据不能用 6.x 恢复；回退时请使用升级前另存的副本。
 
 ## 📝 更新日志
 
@@ -275,7 +275,9 @@ complete: true
 
 **Q: 如何手动备份数据？**
 > - 备份 `backups/` 目录下的所有 YAML 文件
-> - 同时备份数据库中的 `ulti_backup_metadata` 表
+> - 同时备份数据库中的 `backup_metadata` 表和 `plugins/UltiTools/backup-server-id` 文件。
+> - 迁移或还原同一台服务器时，请在首次启动前一起还原这三项。缺少 ID 文件时，插件会生成新 ID，原 ID 名下的备份将不再显示。
+> - 独立服务器应各自生成 ID，切勿复制另一台服务器的 ID 文件。共享 MySQL 只共享元数据，备份文件仍保存在本地。
 
 **Q: 为什么恢复时提示校验失败？**
 > 备份文件被手动修改或损坏。如果确认内容无误，可以使用 `force` 参数强制恢复。

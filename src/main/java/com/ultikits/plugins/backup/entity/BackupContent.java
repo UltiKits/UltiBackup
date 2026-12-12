@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
@@ -214,6 +215,15 @@ public class BackupContent {
         return checksum;
     }
     
+    /** Return the checked YAML text, or null if the file or a matching checksum is absent. */
+    public static String readVerified(File file, String expectedChecksum) throws IOException {
+        if (expectedChecksum == null || !file.exists()) {
+            return null;
+        }
+        String source = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        return verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum) ? source : null;
+    }
+
     /**
      * Load content from file.
      *
@@ -222,6 +232,24 @@ public class BackupContent {
      * @throws IOException if load fails
      */
     public static BackupContent loadFromFile(File file) throws IOException {
+        return loadFromFile(file, null).content();
+    }
+
+    public record LoadedBackup(BackupContent content, boolean checksumVerified) {}
+
+    /** Check the same snapshot that is parsed, without rejecting a forced restore on mismatch. */
+    public static LoadedBackup loadFromFile(File file, String expectedChecksum) throws IOException {
+        // Match Paper's UTF-8 replacement decoding even when a comment contains malformed bytes.
+        String source = expectedChecksum == null ? null
+            : new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        BackupContent content = parse(file, source);
+        boolean verified = expectedChecksum != null
+            && verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum);
+        return new LoadedBackup(content, verified);
+    }
+
+    /** Parse the exact text retained by the checksum check. */
+    public static BackupContent parse(File file, String source) throws IOException {
         // Not YamlConfiguration#loadConfiguration: for a body it cannot parse, that logs and returns
         // an EMPTY configuration, every part then reads as blank, and a restore would clear the
         // player's inventory and apply nothing (UltiKits/UltiBackup#21). A file this module wrote
@@ -231,7 +259,11 @@ public class BackupContent {
         // backup: saveToFile writes in one pass, and a crash or a full disk leaves a prefix.
         YamlConfiguration yaml = new YamlConfiguration();
         try {
-            yaml.load(file);
+            if (source == null) {
+                yaml.load(file);
+            } else {
+                yaml.loadFromString(source);
+            }
         } catch (InvalidConfigurationException e) {
             throw new IOException("Backup file is not valid YAML: " + file.getName(), e);
         }
@@ -277,7 +309,8 @@ public class BackupContent {
             // was empty when it was taken (written as '') (UltiKits/UltiBackup#25).
             .armorContents(yaml.getString("armor"))
             .offhandItem(yaml.getString("offhand"))
-            .enderchestContents(yaml.getString("enderchest", ""))
+            // Older writers also omitted this key when disabled and wrote '' for an empty chest.
+            .enderchestContents(yaml.getString("enderchest"))
             .expLevel(yaml.getInt("expLevel", 0))
             .expProgress((float) yaml.getDouble("expProgress", 0.0))
             .experienceCaptured(hasExperience)
@@ -297,20 +330,23 @@ public class BackupContent {
             return false;
         }
         
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            return verifyChecksum(reader, expectedChecksum);
+        }
+    }
+
+    private static boolean verifyChecksum(BufferedReader reader, String expectedChecksum) throws IOException {
         // Read file and extract YAML content (skip header comments)
         StringBuilder contentBuilder = new StringBuilder();
         boolean inContent = false;
-        
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!inContent && !line.startsWith("#")) {
-                    inContent = true;
-                }
-                if (inContent) {
-                    contentBuilder.append(line).append("\n");
-                }
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!inContent && !line.startsWith("#")) {
+                inContent = true;
+            }
+            if (inContent) {
+                contentBuilder.append(line).append("\n");
             }
         }
         
@@ -369,7 +405,8 @@ public class BackupContent {
             offhand = readItem(offhandItem, PART_OFFHAND);
         }
         ItemStack[] enderChest = null;
-        if (restoreEnderchest && enderchestContents != null) {
+        restoreEnderchest = restoreEnderchest && enderchestContents != null;
+        if (restoreEnderchest) {
             enderChest = readItems(enderchestContents, PART_ENDERCHEST);
         }
         // Experience is restored only when this backup holds it: a backup taken without it leaves the
@@ -414,8 +451,12 @@ public class BackupContent {
         }
         
         // Restore ender chest
-        if (enderChest != null) {
-            player.getEnderChest().setContents(enderChest);
+        if (restoreEnderchest) {
+            if (enderChest == null) {
+                player.getEnderChest().clear();
+            } else {
+                player.getEnderChest().setContents(enderChest);
+            }
         }
         
         // Restore exp

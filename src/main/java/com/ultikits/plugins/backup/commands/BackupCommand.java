@@ -120,7 +120,7 @@ public class BackupCommand extends BaseCommandExecutor {
     }
     
     /**
-     * Force restore a backup (skip checksum verification).
+     * Check the checksum for the prompt only. Confirmation still forces the restore.
      */
     @CmdMapping(format = "restore <number> force")
     @CmdCD(30)
@@ -134,8 +134,7 @@ public class BackupCommand extends BaseCommandExecutor {
         
         BackupMetadata backup = backups.get(number - 1);
         
-        // Open confirmation GUI
-        confirmation.open(player, backup);
+        confirmation.openForCommand(player, backup);
     }
     
     /**

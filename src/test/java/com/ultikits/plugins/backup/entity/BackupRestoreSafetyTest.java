@@ -654,9 +654,10 @@ class BackupRestoreSafetyTest {
 
     // ==================== Through BackupService#forceRestore, with a real file ====================
 
-    private BackupMetadata metadataFor(File backupFile) {
+    private BackupMetadata metadataFor(File backupFile) throws IOException {
         Path dataFolder = service.getBackupsDirectory().toPath().getParent();
         BackupMetadata metadata = BackupMetadata.builder()
+            .serverId(Files.readString(dataFolder.resolve("backup-server-id")))
             .filePath(dataFolder.relativize(backupFile.toPath()).toString()).build();
         metadata.setId("backup-21");
         return metadata;

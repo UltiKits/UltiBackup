@@ -44,6 +44,7 @@ class BackupCommandTest {
     @Autowired private UltiBackup module;
     @Autowired private BackupCommand command;
     @Autowired private BackupService backups;
+    @Autowired private BackupConfig config;
     @Autowired private Messages messages;
     private final List<PlayerMock> online = new ArrayList<>();
     private ServerMock server;
@@ -130,6 +131,24 @@ class BackupCommandTest {
         assertThat(player.getInventory().getItem(0)).isEqualTo(currentItem);
     }
 
+    @ParameterizedTest
+    @CsvSource({"true,true", "false,true", "true,false"})
+    void restoreEmptyEnderChest(boolean capture, boolean restore) {
+        boolean previous = config.isBackupEnderchest();
+        try {
+            config.setBackupEnderchest(capture);
+            save(1);
+            config.setBackupEnderchest(restore);
+            var added = new ItemStack(Material.GOLD_INGOT, 4);
+            player.getEnderChest().setItem(26, added);
+            dispatch("backup restore 1");
+            assertReply("restored");
+            assertThat(player.getEnderChest().getItem(26)).isEqualTo(capture && restore ? null : added);
+        } finally {
+            config.setBackupEnderchest(previous);
+        }
+    }
+
     @Test
     void restoreUsesOneBasedIndexAndDoesNotSendAdminNoticeForSelfRestore() {
         save(1);
@@ -142,13 +161,15 @@ class BackupCommandTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"checksum_failed", "load_failed", "restore_failed"})
+    @ValueSource(strings = {"missing", "checksum_failed", "load_failed", "restore_failed"})
     void restoreReportsReasonWithoutMutatingInventory(String failure) throws Exception {
         var saved = save(3);
         var currentItem = new ItemStack(Material.EMERALD, 9);
         player.getInventory().setItem(0, currentItem);
         var path = saved.getBackupFile().toPath();
-        if (failure.equals("checksum_failed")) {
+        if (failure.equals("missing")) {
+            Files.delete(path);
+        } else if (failure.equals("checksum_failed")) {
             Files.writeString(path, "# changed\n", StandardOpenOption.APPEND);
         } else {
             String body = failure.equals("load_failed") ? "not_a_backup: true\n"
@@ -159,22 +180,31 @@ class BackupCommandTest {
             assertThat(backups.verifyChecksum(backups.getBackup(saved.getId()))).isTrue();
         }
         dispatch("backup restore 1");
-        assertReply(failure);
-        if (failure.equals("checksum_failed")) {
+        assertReply(failure.equals("missing") ? "checksum_failed" : failure);
+        if (failure.equals("missing") || failure.equals("checksum_failed")) {
             assertReply("checksum_hint");
         }
         assertThat(player.getInventory().getItem(0)).isEqualTo(currentItem);
     }
 
-    @Test
-    void validForceRestoreOpensConfirmationWithoutRestoringImmediately() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void forceRestoreWarnsOnlyForFailedChecksums(boolean tampered) throws Exception {
         save(1);
-        save(2);
+        var selected = save(2);
         save(3);
+        if (tampered) {
+            Files.writeString(selected.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
+        }
         dispatch("backup restore 2 force");
-        new TestTime(server).advanceTicks(1);
-        assertThat(player.getOpenInventory().getTopInventory().getItem(23).getType())
-            .isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        var time = new TestTime(server);
+        for (int tick = 0; tick < 400 && player.getOpenInventory().getTopInventory() == null; tick++) {
+            time.advanceTicks(1);
+            Thread.sleep(10);
+        }
+        var page = player.getOpenInventory().getTopInventory();
+        assertThat(page.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(page.getItem(4).getType()).isEqualTo(tampered ? Material.BARRIER : Material.PAPER);
         assertThat(player.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertThat(player.nextComponentMessage()).isNull();
     }

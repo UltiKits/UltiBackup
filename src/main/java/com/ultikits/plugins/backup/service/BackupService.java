@@ -8,19 +8,28 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
+import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
@@ -58,8 +67,9 @@ public class BackupService {
     private Clock clock;
 
     private DataOperator<BackupMetadata> dataOperator;
+    private File dataDirectory;
     private File backupsDirectory;
-    private File dataFolder;
+    private String serverId;
     // One FIFO writer keeps same-tick snapshots in capture order, including across different triggers.
     private final ExecutorService writer = Executors.newSingleThreadExecutor(
         Thread.ofPlatform().daemon().name("UltiBackup-writer").factory());
@@ -79,16 +89,67 @@ public class BackupService {
     @PostConstruct
     public void init() {
         this.dataOperator = plugin.getDataOperator(BackupMetadata.class);
-        this.dataFolder = Bukkit.getPluginManager().getPlugin("UltiTools").getDataFolder();
+        if (plugin.getContext().getBean(TransactionManager.class) instanceof JdbcTransactionManager jdbc) {
+            migrateOwnership(jdbc);
+        }
+        Plugin bukkitPlugin = Bukkit.getPluginManager().getPlugin("UltiTools");
 
         // Ensure backups directory exists
-        this.backupsDirectory = new File(dataFolder, "backups");
+        this.dataDirectory = bukkitPlugin.getDataFolder();
+        this.backupsDirectory = new File(dataDirectory, "backups");
         if (!backupsDirectory.exists()) {
             backupsDirectory.mkdirs();
         }
+        serverId = loadServerId(dataDirectory.toPath().resolve("backup-server-id"));
         warnIfLegacyIntervalSet();
         // Notified only after a reload that loaded and validated; never at init, which has already run.
         config.addChangeListener(reloaded -> warnIfLegacyIntervalSet());
+    }
+
+    // The ORM creates new tables but leaves existing MySQL and SQLite schemas unchanged.
+    private static void migrateOwnership(JdbcTransactionManager jdbc) {
+        jdbc.begin();
+        try {
+            try (Statement statement = jdbc.getConnection().createStatement()) {
+                if (!hasServerId(statement)) {
+                    try {
+                        statement.executeUpdate("ALTER TABLE backup_metadata ADD COLUMN server_id VARCHAR(36)");
+                    } catch (SQLException failure) {
+                        // Another server may have added the column since the schema check.
+                        if (!hasServerId(statement)) {
+                            throw failure;
+                        }
+                    }
+                }
+            }
+            jdbc.commit();
+        } catch (SQLException | RuntimeException failure) {
+            jdbc.rollback();
+            throw new IllegalStateException("Cannot migrate backup ownership", failure);
+        }
+    }
+
+    private static boolean hasServerId(Statement statement) throws SQLException {
+        try (var rows = statement.executeQuery("SELECT * FROM backup_metadata WHERE 1 = 0")) {
+            var columns = rows.getMetaData();
+            for (int i = 1; i <= columns.getColumnCount(); i++) {
+                if ("server_id".equalsIgnoreCase(columns.getColumnName(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static String loadServerId(Path path) {
+        try {
+            if (Files.notExists(path)) {
+                Files.writeString(path, UUID.randomUUID().toString(), StandardOpenOption.CREATE_NEW);
+            }
+            return UUID.fromString(Files.readString(path).trim()).toString();
+        } catch (IOException | IllegalArgumentException e) {
+            throw new IllegalStateException("Cannot initialize backup server ID at " + path, e);
+        }
     }
 
     /**
@@ -159,6 +220,7 @@ public class BackupService {
 
     private BackupMetadata writeAndPrune(PendingBackup pending) {
         BackupMetadata metadata = pending.metadata;
+        metadata.setServerId(serverId);
         File backupFile;
         try {
             backupFile = saveNewFile(metadata, pending.content);
@@ -214,6 +276,7 @@ public class BackupService {
         try {
             sequence = dataOperator.query()
                 .where("player_uuid").eq(metadata.getPlayerUuid())
+                .and("server_id").eq(serverId)
                 .and("backup_time").eq(metadata.getBackupTime())
                 .list().stream().mapToLong(BackupService::fileSequence).max().orElse(-1) + 1;
         } catch (RuntimeException unavailable) {
@@ -221,7 +284,7 @@ public class BackupService {
         }
         while (true) {
             String path = sequence == 0 ? base : prefix + sequence + ".yml";
-            File file = new File(dataFolder, path);
+            File file = new File(dataDirectory, path);
             try {
                 metadata.setChecksum(BackupContent.saveYaml(file, content));
                 metadata.setFilePath(path);
@@ -255,6 +318,7 @@ public class BackupService {
         try {
             return !dataOperator.query()
                 .where("file_path").eq(metadata.getFilePath())
+                .and("server_id").eq(serverId)
                 .list().isEmpty();
         } catch (RuntimeException lookupFailure) {
             return null;
@@ -387,10 +451,18 @@ public class BackupService {
      * @return list of backups sorted by time descending
      */
     public List<BackupMetadata> getBackups(UUID playerUuid) {
-        List<BackupMetadata> backups = dataOperator.query()
-            .where("player_uuid").eq(playerUuid.toString())
-            .list();
+        return localBackups(playerUuid, true);
+    }
 
+    private List<BackupMetadata> localBackups(UUID playerUuid, boolean adoptLegacy) {
+        var query = dataOperator.query().where("player_uuid").eq(playerUuid.toString());
+        if (!adoptLegacy) {
+            query.and("server_id").eq(serverId);
+        }
+        List<BackupMetadata> backups = query.list();
+        if (adoptLegacy) {
+            backups.removeIf(row -> !ownedOrAdopted(row));
+        }
         backups.sort(Comparator.comparingLong(BackupMetadata::getBackupTime)
             .thenComparingLong(BackupService::fileSequence).reversed());
 
@@ -404,7 +476,33 @@ public class BackupService {
      * @return the backup metadata
      */
     public BackupMetadata getBackup(String id) {
-        return dataOperator.getById(id);
+        BackupMetadata row = dataOperator.getById(id);
+        return row != null && ownedOrAdopted(row) ? row : null;
+    }
+
+    // Only an explicit read may claim legacy content. A path alone can collide across servers.
+    private boolean ownedOrAdopted(BackupMetadata row) {
+        String previous = row.getServerId();
+        if (previous != null && !previous.isBlank()) {
+            return serverId.equals(previous);
+        }
+        if (row.getFilePath() == null) {
+            return false;
+        }
+        File file = new File(dataDirectory, row.getFilePath());
+        try {
+            if (!file.isFile() || !BackupContent.verifyChecksum(file, row.getChecksum())) {
+                return false;
+            }
+        } catch (IOException unreadable) {
+            return false;
+        }
+        row.setServerId(serverId);
+        return dataOperator.updateIf(row, WhereCondition.builder().column("server_id").value(previous).build());
+    }
+
+    private boolean owned(BackupMetadata metadata) {
+        return metadata != null && serverId.equals(metadata.getServerId());
     }
     
     /**
@@ -414,12 +512,12 @@ public class BackupService {
      * @return true if checksum is valid
      */
     public boolean verifyChecksum(BackupMetadata metadata) {
-        if (metadata == null || metadata.getFilePath() == null) {
+        if (!owned(metadata) || metadata.getFilePath() == null) {
             return false;
         }
         
-        File backupFile = metadata.getBackupFile();
-        if (backupFile == null || !backupFile.exists()) {
+        File backupFile = new File(dataDirectory, metadata.getFilePath());
+        if (!backupFile.exists()) {
             return false;
         }
         
@@ -439,17 +537,22 @@ public class BackupService {
      * @return the backup content, or null if load fails
      */
     public BackupContent loadBackupContent(BackupMetadata metadata) {
-        if (metadata == null || metadata.getFilePath() == null) {
+        var loaded = loadBackup(metadata, null);
+        return loaded == null ? null : loaded.content();
+    }
+
+    private BackupContent.LoadedBackup loadBackup(BackupMetadata metadata, String expectedChecksum) {
+        if (!owned(metadata) || metadata.getFilePath() == null) {
             return null;
         }
         
-        File backupFile = metadata.getBackupFile();
-        if (backupFile == null || !backupFile.exists()) {
+        File backupFile = new File(dataDirectory, metadata.getFilePath());
+        if (!backupFile.exists()) {
             return null;
         }
         
         try {
-            return BackupContent.loadFromFile(backupFile);
+            return BackupContent.loadFromFile(backupFile, expectedChecksum);
         } catch (IOException e) {
             plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.load_failed",
                 Arg.string("id", String.valueOf(metadata.getId()))));
@@ -465,17 +568,33 @@ public class BackupService {
      * @return RestoreResult indicating success, failure, or checksum error
      */
     public RestoreResult restoreBackup(Player player, BackupMetadata metadata) {
-        if (metadata == null) {
+        if (!owned(metadata)) {
             return RestoreResult.NOT_FOUND;
         }
         
-        // Verify checksum first
-        if (!verifyChecksum(metadata)) {
+        String path = metadata.getFilePath();
+        if (path == null) {
             return RestoreResult.CHECKSUM_FAILED;
         }
-        
-        // Load and restore content
-        return forceRestore(player, metadata);
+        File file = new File(dataDirectory, path);
+        String source;
+        try {
+            source = BackupContent.readVerified(file, metadata.getChecksum());
+            if (source == null) {
+                return RestoreResult.CHECKSUM_FAILED;
+            }
+        } catch (IOException e) {
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.verify_failed",
+                Arg.string("id", String.valueOf(metadata.getId()))));
+            return RestoreResult.CHECKSUM_FAILED;
+        }
+        try {
+            return applyBackup(player, metadata, BackupContent.parse(file, source));
+        } catch (IOException e) {
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.load_failed",
+                Arg.string("id", String.valueOf(metadata.getId()))));
+            return RestoreResult.LOAD_FAILED;
+        }
     }
     
     /**
@@ -487,15 +606,28 @@ public class BackupService {
      * @return RestoreResult indicating success or failure
      */
     public RestoreResult forceRestore(Player player, BackupMetadata metadata) {
-        if (metadata == null) {
-            return RestoreResult.NOT_FOUND;
+        return restore(player, metadata, false).result();
+    }
+
+    public record ForcedRestore(RestoreResult result, boolean checksumVerified) {}
+
+    /** Report the checksum of the restored file without requiring it to match. */
+    public ForcedRestore forceRestoreWithChecksum(Player player, BackupMetadata metadata) {
+        return restore(player, metadata, true);
+    }
+
+    private ForcedRestore restore(Player player, BackupMetadata metadata, boolean checkChecksum) {
+        if (!owned(metadata)) {
+            return new ForcedRestore(RestoreResult.NOT_FOUND, false);
         }
-        
-        BackupContent content = loadBackupContent(metadata);
-        if (content == null) {
-            return RestoreResult.LOAD_FAILED;
+        var loaded = loadBackup(metadata, checkChecksum ? metadata.getChecksum() : null);
+        if (loaded == null) {
+            return new ForcedRestore(RestoreResult.LOAD_FAILED, false);
         }
-        
+        return new ForcedRestore(applyBackup(player, metadata, loaded.content()), loaded.checksumVerified());
+    }
+
+    private RestoreResult applyBackup(Player player, BackupMetadata metadata, BackupContent content) {
         try {
             content.restoreToPlayer(
                 player,
@@ -550,7 +682,8 @@ public class BackupService {
 
     private boolean deleteRowAndFile(BackupMetadata metadata) {
         // A row that is already gone was not deleted by this call (UltiBackup#29)
-        if (dataOperator.getById(metadata.getId()) == null) {
+        metadata = dataOperator.getById(metadata.getId());
+        if (!owned(metadata) || metadata.getFilePath() == null) {
             return false;
         }
 
@@ -559,7 +692,7 @@ public class BackupService {
 
         // Then the cold data file; a failure leaves a file without a row, so name it
         String path = metadata.getFilePath();
-        File file = path == null || path.isEmpty() ? null : new File(dataFolder, path);
+        File file = path == null || path.isEmpty() ? null : new File(dataDirectory, path);
         if (file != null && file.exists() && !file.delete()) {
             warnFileNotDeleted(metadata, file);
         }
@@ -650,7 +783,7 @@ public class BackupService {
      * @param playerUuid the player UUID
      */
     private void cleanupOldBackups(UUID playerUuid) {
-        List<BackupMetadata> backups = getBackups(playerUuid);
+        List<BackupMetadata> backups = localBackups(playerUuid, false);
         
         if (backups.size() > config.getMaxBackupsPerPlayer()) {
             // Remove oldest backups

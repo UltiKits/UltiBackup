@@ -7,6 +7,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.item.ItemSpec;
+import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
@@ -29,8 +30,25 @@ public class ForceRestoreConfirmPage {
     @Autowired private BackupService backupService;
     @Autowired private UiService ui;
     @Autowired private Messages messages;
+    @Autowired private Scheduler scheduler;
 
+    public void openForCommand(Player viewer, BackupMetadata row) {
+        scheduler.async().run(() -> {
+            boolean verified = backupService.verifyChecksum(row);
+            scheduler.global().run(() -> {
+                if (Bukkit.getPlayer(viewer.getUniqueId()) == viewer) {
+                    open(viewer, row, verified);
+                }
+            });
+        });
+    }
+
+    // The backup menu has already checked the file and received CHECKSUM_FAILED.
     public GridSession open(Player viewer, BackupMetadata row) {
+        return open(viewer, row, false);
+    }
+
+    GridSession open(Player viewer, BackupMetadata row, boolean verified) {
         Player target = Bukkit.getPlayer(UUID.fromString(row.getPlayerUuid()));
         if (target == null) {
             send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
@@ -38,14 +56,18 @@ public class ForceRestoreConfirmPage {
         }
         AtomicBoolean answered = new AtomicBoolean();
         Grid.Builder grid = Grid.builder(message("backup.confirm.title"), 3);
-        grid.set(GridSlot.of(0, 4), GridItem.of(ItemSpec.builder(Material.BARRIER)
-            .name(message("backup.confirm.warning_title"))
-            .lore(List.of(Text.plain(""), message("backup.confirm.warning_line1"),
-                message("backup.confirm.warning_line2"), Text.plain(""), message("backup.confirm.backup_info"),
-                message("backup.confirm.backup_time", Arg.string("time", row.getFormattedTime())),
-                message("backup.confirm.backup_player", Arg.string("player", row.getPlayerName())),
-                Text.plain(""), message("backup.confirm.risk_warning")))
-            .build()));
+        Text time = message("backup.confirm.backup_time", Arg.string("time", row.getFormattedTime()));
+        Text player = message("backup.confirm.backup_player", Arg.string("player", row.getPlayerName()));
+        Text info = message("backup.confirm.backup_info");
+        ItemSpec details = verified
+            ? ItemSpec.builder(Material.PAPER).name(info).lore(List.of(time, player)).build()
+            : ItemSpec.builder(Material.BARRIER)
+                .name(message("backup.confirm.warning_title"))
+                .lore(List.of(Text.plain(""), message("backup.confirm.warning_line1"),
+                    message("backup.confirm.warning_line2"), Text.plain(""), info, time, player,
+                    Text.plain(""), message("backup.confirm.risk_warning")))
+                .build();
+        grid.set(GridSlot.of(0, 4), GridItem.of(details));
         grid.set(2, 3, ItemSpec.builder(Material.RED_STAINED_GLASS_PANE)
             .name(message("backup.confirm.button_cancel")).build(), click -> {
                 if (answered.compareAndSet(false, true)) {
@@ -70,15 +92,23 @@ public class ForceRestoreConfirmPage {
             send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
             return;
         }
-        switch (backupService.forceRestore(target, row)) {
+        var restore = backupService.forceRestoreWithChecksum(target, row);
+        switch (restore.result()) {
             case SUCCESS -> {
-                send(viewer, "backup.message.force_restored");
+                if (restore.checksumVerified()) {
+                    send(viewer, "backup.message.force_restored_verified");
+                } else {
+                    send(viewer, "backup.message.force_restored");
+                }
                 if (!viewer.equals(target)) {
                     send(target, "backup.message.restored_by_admin", Arg.string("admin", viewer.getName()));
                 }
-                plugin.getLogger().warn(ConsoleText.render(messages, "backup.log.force_restored",
+                Arg[] details = {
                     Arg.string("admin", viewer.getName()), Arg.string("id", String.valueOf(row.getId())),
-                    Arg.string("player", target.getName())));
+                    Arg.string("player", target.getName())};
+                plugin.getLogger().warn(restore.checksumVerified()
+                    ? ConsoleText.render(messages, "backup.log.force_restored_verified", details)
+                    : ConsoleText.render(messages, "backup.log.force_restored", details));
             }
             case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
             default -> send(viewer, "backup.message.restore_failed");

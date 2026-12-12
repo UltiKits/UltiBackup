@@ -209,6 +209,7 @@ class BackupPreviewGUITest {
     private BackupMetadata fixture(BackupContent content) throws Exception {
         BackupMetadata metadata = BackupMetadata.builder()
             .playerUuid(viewer.getUniqueId().toString()).playerName(viewer.getName()).worldName("world")
+            .serverId(Files.readString(backups.getBackupsDirectory().toPath().resolveSibling("backup-server-id")))
             .filePath("backups/test-" + UUID.randomUUID() + ".yml").build();
         metadata.setId("preview-test");
         Files.createDirectories(metadata.getBackupFile().toPath().getParent());

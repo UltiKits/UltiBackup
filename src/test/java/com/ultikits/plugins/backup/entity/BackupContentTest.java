@@ -46,6 +46,16 @@ class BackupContentTest {
             .isEqualTo("5f4669de42e3f3e420c1c0fbc02477b75e2a2b96e380046b66fed393eaa76714");
     }
 
+    @Test
+    void legacyEnderChest() throws IOException {
+        Path file = tempDir.resolve("legacy.yml");
+        String body = "inventory: ''\nexpLevel: 0\nexpProgress: 0.0\n";
+        Files.writeString(file, body);
+        assertThat(BackupContent.loadFromFile(file.toFile()).getEnderchestContents()).isNull();
+        Files.writeString(file, "enderchest: ''\n" + body);
+        assertThat(BackupContent.loadFromFile(file.toFile()).getEnderchestContents()).isEmpty();
+    }
+
     // ==================== Checksum Calculation ====================
 
     @Nested
@@ -810,7 +820,7 @@ class BackupContentTest {
 
             content.restoreToPlayer(player, false, true, false);
 
-            verify(player.getEnderChest(), never()).setContents(any());
+            verify(player.getEnderChest()).clear();
         }
 
         @Test
