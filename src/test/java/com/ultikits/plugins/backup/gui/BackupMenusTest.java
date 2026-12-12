@@ -123,6 +123,7 @@ class BackupMenusTest {
         assertions.assertMessage(owner, messages.key("backup.message.checksum_failed"));
         assertions.assertMessage(owner, messages.key("backup.message.checksum_hint"));
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        assertThat(top().getItem(4).getType()).isEqualTo(Material.BARRIER);
         assertThat(top().getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
 
         click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);

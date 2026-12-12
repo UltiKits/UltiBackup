@@ -198,6 +198,15 @@ class ForceRestoreConfirmPageTest {
     }
 
     @Test
+    void displaysOnlyBackupDetailsForVerifiedBackup() {
+        var session = confirmation.open(viewer, row, true);
+        var icon = session.current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
+        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo("Backup Info:");
+        assertThat(renderer.render(icon, viewer).getData(DataComponentTypes.LORE).lines()).map(this::plain)
+            .containsExactly("  Time: " + row.getFormattedTime(), "  Player: Target");
+    }
+
+    @Test
     void displaysWarningAndBackupDetails() {
         var icon = open(row).current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
         var displayed = renderer.render(icon, viewer);
