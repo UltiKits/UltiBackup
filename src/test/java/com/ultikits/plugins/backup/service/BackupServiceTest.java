@@ -9,6 +9,8 @@ import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
+import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
 import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
@@ -85,6 +87,26 @@ class BackupServiceTest {
         config.setBackupEnderchest(true);
         config.setBackupExp(true);
         online.forEach(PlayerMock::disconnect);
+    }
+
+    @Test
+    void upgradesLegacyBackupTable() throws Exception {
+        var owner = player("Owner", true);
+        var legacy = create(owner, "MANUAL");
+        var manager = (JdbcTransactionManager) module.getContext().getBean(TransactionManager.class);
+        manager.begin();
+        try (var statement = manager.getConnection().createStatement()) {
+            statement.executeUpdate("ALTER TABLE backup_metadata DROP COLUMN server_id");
+        } finally {
+            manager.commit();
+        }
+
+        service.init();
+        assertThat(create(owner, "AUTO")).as("first backup after upgrade").isNotNull();
+        assertThat(rows.getById(legacy.getId()).getServerId()).isNull();
+        assertThat(service.getBackup(legacy.getId()).getServerId()).isEqualTo(legacy.getServerId());
+        service.init();
+        assertThat(service.getBackups(owner.getUniqueId())).hasSize(2);
     }
 
     @Test

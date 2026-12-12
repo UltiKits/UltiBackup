@@ -10,6 +10,8 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
+import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
@@ -25,6 +27,8 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Clock;
 import java.util.*;
 import java.util.function.Consumer;
@@ -76,6 +80,9 @@ public class BackupService {
     @PostConstruct
     public void init() {
         this.dataOperator = plugin.getDataOperator(BackupMetadata.class);
+        if (plugin.getContext().getBean(TransactionManager.class) instanceof JdbcTransactionManager jdbc) {
+            migrateOwnership(jdbc);
+        }
         Plugin bukkitPlugin = Bukkit.getPluginManager().getPlugin("UltiTools");
 
         // Ensure backups directory exists
@@ -88,6 +95,41 @@ public class BackupService {
         warnIfLegacyIntervalSet();
         // Notified only after a reload that loaded and validated; never at init, which has already run.
         config.addChangeListener(reloaded -> warnIfLegacyIntervalSet());
+    }
+
+    // The ORM creates new tables but leaves existing MySQL and SQLite schemas unchanged.
+    private static void migrateOwnership(JdbcTransactionManager jdbc) {
+        jdbc.begin();
+        try {
+            try (Statement statement = jdbc.getConnection().createStatement()) {
+                if (!hasServerId(statement)) {
+                    try {
+                        statement.executeUpdate("ALTER TABLE backup_metadata ADD COLUMN server_id VARCHAR(36)");
+                    } catch (SQLException failure) {
+                        // Another server may have added the column since the schema check.
+                        if (!hasServerId(statement)) {
+                            throw failure;
+                        }
+                    }
+                }
+            }
+            jdbc.commit();
+        } catch (SQLException | RuntimeException failure) {
+            jdbc.rollback();
+            throw new IllegalStateException("Cannot migrate backup ownership", failure);
+        }
+    }
+
+    private static boolean hasServerId(Statement statement) throws SQLException {
+        try (var rows = statement.executeQuery("SELECT * FROM backup_metadata WHERE 1 = 0")) {
+            var columns = rows.getMetaData();
+            for (int i = 1; i <= columns.getColumnCount(); i++) {
+                if ("server_id".equalsIgnoreCase(columns.getColumnName(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     private static String loadServerId(Path path) {
