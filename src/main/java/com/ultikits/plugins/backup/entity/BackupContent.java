@@ -224,7 +224,20 @@ public class BackupContent {
      * @throws IOException if load fails
      */
     public static BackupContent loadFromFile(File file) throws IOException {
-        return parse(file, null);
+        return loadFromFile(file, null).content();
+    }
+
+    public record LoadedBackup(BackupContent content, boolean checksumVerified) {}
+
+    /** Check the same snapshot that is parsed, without rejecting a forced restore on mismatch. */
+    public static LoadedBackup loadFromFile(File file, String expectedChecksum) throws IOException {
+        // Match Paper's UTF-8 replacement decoding even when a comment contains malformed bytes.
+        String source = expectedChecksum == null ? null
+            : new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        BackupContent content = parse(file, source);
+        boolean verified = expectedChecksum != null
+            && verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum);
+        return new LoadedBackup(content, verified);
     }
 
     /** Parse the exact text retained by the checksum check. */

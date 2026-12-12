@@ -485,6 +485,11 @@ public class BackupService {
      * @return the backup content, or null if load fails
      */
     public BackupContent loadBackupContent(BackupMetadata metadata) {
+        var loaded = loadBackup(metadata, null);
+        return loaded == null ? null : loaded.content();
+    }
+
+    private BackupContent.LoadedBackup loadBackup(BackupMetadata metadata, String expectedChecksum) {
         if (!owned(metadata) || metadata.getFilePath() == null) {
             return null;
         }
@@ -495,7 +500,7 @@ public class BackupService {
         }
         
         try {
-            return BackupContent.loadFromFile(backupFile);
+            return BackupContent.loadFromFile(backupFile, expectedChecksum);
         } catch (IOException e) {
             plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.load_failed",
                 Arg.string("id", String.valueOf(metadata.getId()))));
@@ -549,15 +554,25 @@ public class BackupService {
      * @return RestoreResult indicating success or failure
      */
     public RestoreResult forceRestore(Player player, BackupMetadata metadata) {
+        return restore(player, metadata, false).result();
+    }
+
+    public record ForcedRestore(RestoreResult result, boolean checksumVerified) {}
+
+    /** Report the checksum of the restored file without requiring it to match. */
+    public ForcedRestore forceRestoreWithChecksum(Player player, BackupMetadata metadata) {
+        return restore(player, metadata, true);
+    }
+
+    private ForcedRestore restore(Player player, BackupMetadata metadata, boolean checkChecksum) {
         if (!owned(metadata)) {
-            return RestoreResult.NOT_FOUND;
+            return new ForcedRestore(RestoreResult.NOT_FOUND, false);
         }
-        
-        BackupContent content = loadBackupContent(metadata);
-        if (content == null) {
-            return RestoreResult.LOAD_FAILED;
+        var loaded = loadBackup(metadata, checkChecksum ? metadata.getChecksum() : null);
+        if (loaded == null) {
+            return new ForcedRestore(RestoreResult.LOAD_FAILED, false);
         }
-        return applyBackup(player, metadata, content);
+        return new ForcedRestore(applyBackup(player, metadata, loaded.content()), loaded.checksumVerified());
     }
 
     private RestoreResult applyBackup(Player player, BackupMetadata metadata, BackupContent content) {
