@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
@@ -206,6 +207,15 @@ public class BackupContent {
         return checksum;
     }
     
+    /** Return the checked YAML text, or null if the file or a matching checksum is absent. */
+    public static String readVerified(File file, String expectedChecksum) throws IOException {
+        if (expectedChecksum == null || !file.exists()) {
+            return null;
+        }
+        String source = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        return verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum) ? source : null;
+    }
+
     /**
      * Load content from file.
      *
@@ -214,6 +224,11 @@ public class BackupContent {
      * @throws IOException if load fails
      */
     public static BackupContent loadFromFile(File file) throws IOException {
+        return parse(file, null);
+    }
+
+    /** Parse the exact text retained by the checksum check. */
+    public static BackupContent parse(File file, String source) throws IOException {
         // Not YamlConfiguration#loadConfiguration: for a body it cannot parse, that logs and returns
         // an EMPTY configuration, every part then reads as blank, and a restore would clear the
         // player's inventory and apply nothing (UltiKits/UltiBackup#21). A file this module wrote
@@ -223,7 +238,11 @@ public class BackupContent {
         // backup: saveToFile writes in one pass, and a crash or a full disk leaves a prefix.
         YamlConfiguration yaml = new YamlConfiguration();
         try {
-            yaml.load(file);
+            if (source == null) {
+                yaml.load(file);
+            } else {
+                yaml.loadFromString(source);
+            }
         } catch (InvalidConfigurationException e) {
             throw new IOException("Backup file is not valid YAML: " + file.getName(), e);
         }
@@ -289,20 +308,23 @@ public class BackupContent {
             return false;
         }
         
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            return verifyChecksum(reader, expectedChecksum);
+        }
+    }
+
+    private static boolean verifyChecksum(BufferedReader reader, String expectedChecksum) throws IOException {
         // Read file and extract YAML content (skip header comments)
         StringBuilder contentBuilder = new StringBuilder();
         boolean inContent = false;
-        
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!inContent && !line.startsWith("#")) {
-                    inContent = true;
-                }
-                if (inContent) {
-                    contentBuilder.append(line).append("\n");
-                }
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!inContent && !line.startsWith("#")) {
+                inContent = true;
+            }
+            if (inContent) {
+                contentBuilder.append(line).append("\n");
             }
         }
         

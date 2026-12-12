@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -231,6 +232,24 @@ class BackupServiceTest {
         inaccessible.setFilePath("backups/unavailable.yml");
         assertThat(service.verifyChecksum(inaccessible)).isFalse();
         assertThat(service.loadBackupContent(inaccessible)).isNull();
+    }
+
+    @Test
+    void restoreAppliesTheCheckedSnapshot() throws Exception {
+        var owner = player("Owner", true);
+        var saved = create(owner, "MANUAL");
+        var path = saved.getBackupFile().toPath();
+        owner.getInventory().clear();
+        try (var checks = Mockito.mockStatic(BackupContent.class, Mockito.CALLS_REAL_METHODS)) {
+            checks.when(() -> BackupContent.calculateChecksum(Mockito.anyString())).thenAnswer(call -> {
+                var checksum = call.callRealMethod();
+                Files.writeString(path, "inventory: ''\ncomplete: true\n");
+                return checksum;
+            });
+            assertThat(service.restoreBackup(owner, saved)).isEqualTo(SUCCESS);
+        }
+        assertThat(service.verifyChecksum(saved)).isFalse();
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
     }
 
     @Test

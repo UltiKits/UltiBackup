@@ -114,6 +114,18 @@ class BackupMenusTest {
     }
 
     @Test
+    void missingFileRequiresConfirmation() throws Exception {
+        Files.delete(saved.getBackupFile().toPath());
+        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        var assertions = new MessageAssertions(messages);
+        assertions.assertMessage(owner, messages.key("backup.message.checksum_failed"));
+        assertions.assertMessage(owner, messages.key("backup.message.checksum_hint"));
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        assertThat(top().getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+    }
+
+    @Test
     void checksumFailureRequiresConfirmationBeforeTouchingInventory() throws Exception {
         Files.writeString(saved.getBackupFile().toPath(), "# comment\n", StandardOpenOption.APPEND);
         assertThat(backups.verifyChecksum(saved)).isFalse();
