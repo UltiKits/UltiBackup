@@ -37,6 +37,8 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -181,6 +183,28 @@ class ForceRestoreConfirmPageTest {
     }
 
     @Test
+    void reconnectDuringChecksumDiscardsThePrompt() throws Exception {
+        var pending = rowFor(viewer);
+        var rejoined = new PlayerMock(server, viewer.getName(), viewer.getUniqueId());
+        confirmation.openForCommand(viewer, pending);
+        try {
+            time.advanceTicks(1);
+            assertThat(fixture.checkStarted.get(5, TimeUnit.SECONDS)).isSameAs(pending);
+            viewer.disconnect();
+            server.addPlayer(rejoined);
+        } finally {
+            fixture.checkResult.complete(true);
+        }
+        for (int i = 0; i < 500 && !server.getScheduler().getActiveWorkers().isEmpty(); i++) {
+            Thread.sleep(10);
+        }
+        assertThat(server.getScheduler().getActiveWorkers()).isEmpty();
+        time.advanceTicks(2);
+        assertThat(rejoined.getOpenInventory().getTopInventory()).isNull();
+        assertThat(viewer.getOpenInventory().getTopInventory()).isNull();
+    }
+
+    @Test
     void targetRejoinsBeforeConfirmDoesNotRestoreToTheNewConnection() {
         try (var log = new BackupTestLog()) {
             GridSession session = open(row);
@@ -195,6 +219,15 @@ class ForceRestoreConfirmPageTest {
             assertThat(log.messages(Level.WARNING)).isEmpty();
             assertThat(session.isOpen()).isFalse();
         }
+    }
+
+    @Test
+    void displaysOnlyBackupDetailsForVerifiedBackup() {
+        var session = confirmation.open(viewer, row, true);
+        var icon = session.current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
+        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo("Backup Info:");
+        assertThat(renderer.render(icon, viewer).getData(DataComponentTypes.LORE).lines()).map(this::plain)
+            .containsExactly("  Time: " + row.getFormattedTime(), "  Player: Target");
     }
 
     @Test
@@ -261,10 +294,18 @@ class ForceRestoreConfirmPageTest {
     }
 
     private static final class TestStorage extends BackupService {
+        private final CompletableFuture<BackupMetadata> checkStarted = new CompletableFuture<>();
+        private final CompletableFuture<Boolean> checkResult = new CompletableFuture<>();
         private RestoreResult result;
         private Player restoredTo;
         private BackupMetadata restored;
         private BackupConfig config;
+
+        @Override
+        public boolean verifyChecksum(BackupMetadata metadata) {
+            checkStarted.complete(metadata);
+            return checkResult.join();
+        }
 
         @Override
         public BackupConfig getConfig() {

@@ -166,15 +166,24 @@ class BackupCommandTest {
         assertThat(player.getInventory().getItem(0)).isEqualTo(currentItem);
     }
 
-    @Test
-    void validForceRestoreOpensConfirmationWithoutRestoringImmediately() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void forceRestoreWarnsOnlyForFailedChecksums(boolean tampered) throws Exception {
         save(1);
-        save(2);
+        var selected = save(2);
         save(3);
+        if (tampered) {
+            Files.writeString(selected.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
+        }
         dispatch("backup restore 2 force");
-        new TestTime(server).advanceTicks(1);
-        assertThat(player.getOpenInventory().getTopInventory().getItem(23).getType())
-            .isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        var time = new TestTime(server);
+        for (int tick = 0; tick < 400 && player.getOpenInventory().getTopInventory() == null; tick++) {
+            time.advanceTicks(1);
+            Thread.sleep(10);
+        }
+        var page = player.getOpenInventory().getTopInventory();
+        assertThat(page.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(page.getItem(4).getType()).isEqualTo(tampered ? Material.BARRIER : Material.PAPER);
         assertThat(player.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertThat(player.nextComponentMessage()).isNull();
     }
