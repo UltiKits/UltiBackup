@@ -257,8 +257,9 @@ class OperatorLogLanguageTest {
         });
     }
 
-    private BackupMetadata row(String name) {
+    private BackupMetadata row(String name) throws IOException {
         BackupMetadata metadata = BackupMetadata.builder().playerUuid(player.getUniqueId().toString())
+            .serverId(Files.readString(service.getBackupsDirectory().toPath().resolveSibling("backup-server-id")))
             .playerName(player.getName()).filePath("backups/" + name + "-" + UUID.randomUUID() + ".yml").build();
         metadata.setId(name);
         return metadata;

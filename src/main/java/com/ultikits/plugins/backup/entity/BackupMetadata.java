@@ -64,6 +64,17 @@ public class BackupMetadata extends BaseDataEntity<String> {
     
     @Column("exp_level")
     private int expLevel;
+
+    @Column("server_id")
+    private String serverId;
+
+    /** Preserve the original constructor for callers creating legacy metadata. */
+    public BackupMetadata(String playerUuid, String playerName, long backupTime, String backupReason,
+                          String filePath, String checksum, String worldName, double locationX,
+                          double locationY, double locationZ, int expLevel) {
+        this(playerUuid, playerName, backupTime, backupReason, filePath, checksum, worldName,
+            locationX, locationY, locationZ, expLevel, null);
+    }
     
     /**
      * Lifecycle hook: deliberately does nothing. The framework fires it before the row's DELETE runs,
