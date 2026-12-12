@@ -196,7 +196,7 @@ complete: true
 `expLevel`/`expProgress` are written only when `backup_exp` was on for that backup; `format` is always the first key and `complete` always the last, so a file with `format` that does not end with `complete` is refused as incomplete. A file without `format` was written by an earlier version and still loads. /
 仅当备份时开启了 `backup_exp` 才写入 `expLevel`/`expProgress`；`format` 始终是第一个键，`complete` 始终是最后一个键，因此带有 `format` 却不以 `complete` 结尾的文件会被视为不完整而拒绝。不带 `format` 的文件由早期版本写入，仍可加载。
 
-普通恢复命令和备份菜单都会在恢复前验证校验和。校验和不匹配时，普通命令会停止恢复并发出警告，提示使用 `/backup restore <编号> force`。如果是在备份菜单中恢复，校验和不匹配时会打开确认窗口。强制恢复命令也会打开该窗口。确认强制恢复后，将跳过恢复时的校验和检查。
+普通恢复命令和备份菜单都会在恢复前验证校验和。校验和不匹配时，普通命令会停止恢复并发出警告，建议使用强制恢复。要强制恢复，请另行执行 `/backup restore <编号> force`。如果是在备份菜单中恢复，校验和不匹配时会打开确认窗口。强制恢复命令也会打开该窗口。确认强制恢复后，将跳过恢复时的校验和检查。
 
 ## 🖼️ GUI 预览
 
