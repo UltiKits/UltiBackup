@@ -44,6 +44,7 @@ class BackupCommandTest {
     @Autowired private UltiBackup module;
     @Autowired private BackupCommand command;
     @Autowired private BackupService backups;
+    @Autowired private BackupConfig config;
     @Autowired private Messages messages;
     private final List<PlayerMock> online = new ArrayList<>();
     private ServerMock server;
@@ -128,6 +129,24 @@ class BackupCommandTest {
         dispatch("backup restore " + index + (force ? " force" : ""));
         assertReply("invalid_number");
         assertThat(player.getInventory().getItem(0)).isEqualTo(currentItem);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "false,true", "true,false"})
+    void restoreEmptyEnderChest(boolean capture, boolean restore) {
+        boolean previous = config.isBackupEnderchest();
+        try {
+            config.setBackupEnderchest(capture);
+            save(1);
+            config.setBackupEnderchest(restore);
+            var added = new ItemStack(Material.GOLD_INGOT, 4);
+            player.getEnderChest().setItem(26, added);
+            dispatch("backup restore 1");
+            assertReply("restored");
+            assertThat(player.getEnderChest().getItem(26)).isEqualTo(capture && restore ? null : added);
+        } finally {
+            config.setBackupEnderchest(previous);
+        }
     }
 
     @Test

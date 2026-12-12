@@ -42,6 +42,7 @@ class BackupMenusTest {
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupGUI browser;
     @Autowired private BackupService backups;
+    @Autowired private BackupConfig config;
     @Autowired private Messages messages;
     private PlayerMock owner;
     private TestTime time;
@@ -66,6 +67,28 @@ class BackupMenusTest {
         browser.open(owner, owner.getUniqueId(), owner.getName());
         time.advanceTicks(1);
         assertThat(top().getItem(0).getType()).isEqualTo(Material.CHEST);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "false,true", "true,false"})
+    void restoreEmptyEnderChest(boolean capture, boolean restore) {
+        boolean previous = config.isBackupEnderchest();
+        try {
+            config.setBackupEnderchest(capture);
+            owner.closeInventory();
+            assertThat(backups.createBackup(owner, "MANUAL")).isNotNull();
+            browser.open(owner, owner.getUniqueId(), owner.getName());
+            time.advanceTicks(1);
+            config.setBackupEnderchest(restore);
+            var added = new ItemStack(Material.GOLD_INGOT, 4);
+            owner.getEnderChest().setItem(26, added);
+            click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            time.advanceTicks(2);
+            new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.restored"));
+            assertThat(owner.getEnderChest().getItem(26)).isEqualTo(capture && restore ? null : added);
+        } finally {
+            config.setBackupEnderchest(previous);
+        }
     }
 
     @Test

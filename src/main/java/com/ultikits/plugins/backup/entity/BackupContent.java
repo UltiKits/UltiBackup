@@ -284,7 +284,8 @@ public class BackupContent {
             // was empty when it was taken (written as '') (UltiKits/UltiBackup#25).
             .armorContents(yaml.getString("armor"))
             .offhandItem(yaml.getString("offhand"))
-            .enderchestContents(yaml.getString("enderchest", ""))
+            // Older writers also omitted this key when disabled and wrote '' for an empty chest.
+            .enderchestContents(yaml.getString("enderchest"))
             .expLevel(yaml.getInt("expLevel", 0))
             .expProgress((float) yaml.getDouble("expProgress", 0.0))
             .experienceCaptured(hasExperience)
@@ -382,7 +383,8 @@ public class BackupContent {
             offhand = readItem(offhandItem, PART_OFFHAND);
         }
         ItemStack[] enderChest = null;
-        if (restoreEnderchest && enderchestContents != null) {
+        restoreEnderchest = restoreEnderchest && enderchestContents != null;
+        if (restoreEnderchest) {
             enderChest = readItems(enderchestContents, PART_ENDERCHEST);
         }
         // Experience is restored only when this backup holds it: a backup taken without it leaves the
@@ -427,8 +429,12 @@ public class BackupContent {
         }
         
         // Restore ender chest
-        if (enderChest != null) {
-            player.getEnderChest().setContents(enderChest);
+        if (restoreEnderchest) {
+            if (enderChest == null) {
+                player.getEnderChest().clear();
+            } else {
+                player.getEnderChest().setContents(enderChest);
+            }
         }
         
         // Restore exp
