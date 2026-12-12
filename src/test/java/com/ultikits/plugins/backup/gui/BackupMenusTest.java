@@ -1,5 +1,6 @@
 package com.ultikits.plugins.backup.gui;
 
+import com.ultikits.plugins.backup.BackupTestLog;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
@@ -10,6 +11,7 @@ import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.ClickType;
@@ -18,19 +20,26 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.Locale;
+import java.util.logging.Level;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @UltiToolsTest(value = UltiBackup.class, config =
     @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupMenusTest {
+    @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupGUI browser;
     @Autowired private BackupService backups;
     @Autowired private Messages messages;
@@ -129,6 +138,35 @@ class BackupMenusTest {
         time.advanceTicks(2);
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertions.assertMessage(owner, messages.key("backup.message.force_restored"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "en, false, Backup force-restored! Checksum passed., Player Owner force-restored backup %s to Owner (checksum passed)",
+        "en, true, ⚠ Backup force-restored despite a failed checksum!, Player Owner force-restored backup %s to Owner (checksum failed)",
+        "zh, false, 已强制恢复备份！校验和验证通过。, 玩家 Owner 将备份 %s 强制恢复给 Owner（校验和验证通过）",
+        "zh, true, ⚠ 校验和验证失败，仍已强制恢复备份！, 玩家 Owner 将备份 %s 强制恢复给 Owner（校验和验证失败）"
+    })
+    void reportsForcedRestoreChecksum(String language, boolean changed, String chat, String audit) throws Exception {
+        var config = ((JavaPlugin) Bukkit.getPluginManager().getPlugin("UltiTools")).getConfig();
+        var previous = config.get("fallback-language");
+        config.set("fallback-language", language);
+        owner.setLocale(Locale.forLanguageTag(language));
+        try (var log = new BackupTestLog()) {
+            confirmation.open(owner, saved);
+            time.advanceTicks(2);
+            if (changed) {
+                Files.writeString(saved.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
+            }
+            click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            time.advanceTicks(2);
+            assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+            var message = PlainTextComponentSerializer.plainText().serialize(owner.nextComponentMessage());
+            assertThat(List.of(message, log.messages(Level.WARNING).getFirst()))
+                .containsExactly(chat, audit.formatted(saved.getId()));
+        } finally {
+            config.set("fallback-language", previous);
+        }
     }
 
     private Inventory top() {

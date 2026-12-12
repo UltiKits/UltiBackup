@@ -152,6 +152,8 @@ and again in its
 | Close after clicking, before the next UI tick | Callback runs immediately, before the close | Closing drops the pending callback |
 | Rearrange the lower player inventory | Clicks were cancelled by the module listener | Grid allows ordinary rearrangement there; preview items and icons cannot transfer into it |
 
+For `ultibackup.gui.force-restore-confirm`, skipping verification means a mismatch cannot block the restore. On success, chat and the audit warning report whether the checksum of the content read at confirmation passed or failed. The log identifies the sender, backup ID and target.
+
 ## Auto-Backup Triggers
 
 `BackupListener` is the module's `@EventListener`; both of its `@EventHandler` methods are listed here.

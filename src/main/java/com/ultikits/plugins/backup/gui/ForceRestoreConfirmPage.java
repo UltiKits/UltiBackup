@@ -70,15 +70,23 @@ public class ForceRestoreConfirmPage {
             send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
             return;
         }
-        switch (backupService.forceRestore(target, row)) {
+        var restore = backupService.forceRestoreWithChecksum(target, row);
+        switch (restore.result()) {
             case SUCCESS -> {
-                send(viewer, "backup.message.force_restored");
+                if (restore.checksumVerified()) {
+                    send(viewer, "backup.message.force_restored_verified");
+                } else {
+                    send(viewer, "backup.message.force_restored");
+                }
                 if (!viewer.equals(target)) {
                     send(target, "backup.message.restored_by_admin", Arg.string("admin", viewer.getName()));
                 }
-                plugin.getLogger().warn(ConsoleText.render(messages, "backup.log.force_restored",
+                Arg[] details = {
                     Arg.string("admin", viewer.getName()), Arg.string("id", String.valueOf(row.getId())),
-                    Arg.string("player", target.getName())));
+                    Arg.string("player", target.getName())};
+                plugin.getLogger().warn(restore.checksumVerified()
+                    ? ConsoleText.render(messages, "backup.log.force_restored_verified", details)
+                    : ConsoleText.render(messages, "backup.log.force_restored", details));
             }
             case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
             default -> send(viewer, "backup.message.restore_failed");
