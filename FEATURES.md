@@ -115,6 +115,12 @@ through `/ul reload`; neither requires an inventory listener or reload event han
 
 ## Backup and Restore Commands
 
+**Normal restores.** The command and the backup menu verify the SHA-256 checksum and restore
+from the same in-memory copy. If the checksum fails, the command stops and warns the player
+that they can run `/backup restore <number> force`. The menu opens a confirmation dialog
+directly. In the restore row below, “every part” means only the parts selected for restore,
+based on what the backup captured and the current settings.
+
 `BackupCommand` — class-level `@CmdExecutor(alias = {"backup", "invbackup", "bk"}, permission =
 "ultibackup.use", description = "backup.command.description")`, `@CmdTarget(PLAYER)`. Its eight
 annotated mappings and the generated help command are listed below.
@@ -127,7 +133,7 @@ annotated mappings and the generated help command are listed below.
 | ultibackup.backup.help | Print the `/backup` command usage summary, with three admin-only lines shown only to a sender holding `ultibackup.admin` | command | `/backup help` | ultibackup.use | player | player | none | BackupCommand#handleHelp |
 | ultibackup.backup.list | List the sender's own backups (up to 5, newest first, with an overflow count for the rest) | command | `/backup list` | ultibackup.use | player | player | brief | BackupCommand#listBackups |
 | ultibackup.backup.open | Open the paginated backup browser GUI (`ultibackup.gui.backup-browser`) for the sender's own backups; this is the module's default (bare-argument) command | command | `/backup` (bare, no arguments) | ultibackup.use | player | player | brief | BackupCommand#openBackups |
-| ultibackup.backup.restore | Restore one of the sender's own backups by its list position. The command and backup menu verify the SHA-256 checksum and restore from the same in-memory copy. On a checksum mismatch, reports failure and does NOT restore — the sender must separately run the `.restore-force` command below to override. Every part is read back before the inventory is touched; a part that cannot be read back refuses the restore with nothing changed (`UltiKits/UltiBackup#21`) | command | `/backup restore <number>` | ultibackup.use | player | player | brief | BackupCommand#restoreBackup |
+| ultibackup.backup.restore | Restore one of the sender's own backups by its list position, after SHA-256 checksum verification; on a checksum mismatch, reports failure and does NOT restore — the sender must separately run the `.restore-force` command below to override. Every part is read back before the inventory is touched; a part that cannot be read back refuses the restore with nothing changed (`UltiKits/UltiBackup#21`) | command | `/backup restore <number>` | ultibackup.use | player | player | brief | BackupCommand#restoreBackup |
 | ultibackup.backup.restore-force | Force-restore one of the sender's own backups by list position, SKIPPING checksum verification, through a confirmation dialogue (`ultibackup.gui.force-restore-confirm`) rather than restoring immediately | command | `/backup restore <number> force` | ultibackup.use | player | player | brief | BackupCommand#forceRestoreBackup |
 | ultibackup.backup.saveall | Create a manual backup for every currently online player who holds `ultibackup.auto`; additionally requires the sender hold `ultibackup.admin` (hand-coded body check); reads every player's inventory on the main thread when the command runs, writes the backups asynchronously, and then reports the count (fixed, `UltiKits/UltiBackup#13`, as `.create` above) | command | `/backup saveall` | ultibackup.use | player | admin | brief | BackupCommand#saveAllPlayers |
 
