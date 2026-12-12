@@ -65,6 +65,9 @@ backup_enderchest: true        # 是否备份末影箱
 backup_exp: true               # 是否备份经验值
 ```
 
+> 上一轮定时备份仍有写入未完成时，跳过本轮，并记录一条包含上轮剩余写入数的警告。下一次定时检查时若已完成，则照常备份。死亡、退出、手动和管理员备份仍按提交顺序排队。
+> If a scheduled round is still writing, the next round is skipped with one warning showing the number of unfinished writes from that round. The next interval checks again. Death, quit, manual and admin backups still queue in submission order.
+
 > **自动备份间隔的键已更改 / The automatic-backup interval key changed.** 自动备份现在按
 > `auto_backup.interval_seconds`（秒，默认 1800）执行，并可通过 `/ul reload` 生效。旧的分钟键
 > `auto_backup.interval` 不再生效，也不会被改写或换算：若它不是默认值 30，模块会在加载时以及每次 `/ul reload` 后警告一次。请改用新键设置间隔。

@@ -62,6 +62,8 @@ public class BackupService {
     // One FIFO writer keeps same-tick snapshots in capture order, including across different triggers.
     private final ExecutorService writer = Executors.newSingleThreadExecutor(
         Thread.ofPlatform().daemon().name("UltiBackup-writer").factory());
+    // The server starts a round only at zero. Only the writer updates a running round.
+    private volatile int pendingAutoWrites;
     private final Object[] backupLocks = IntStream.range(0, 32).mapToObj(index -> new Object()).toArray();
 
     /** The legacy minutes key's default; any other value draws the load-time warning. */
@@ -321,11 +323,27 @@ public class BackupService {
                 pending.add(snapshot(player, reason));
             }
         }
+        boolean automatic = reason.equals("AUTO");
+        if (automatic) {
+            if (pending.isEmpty()) {
+                return;
+            }
+            pendingAutoWrites = pending.size();
+        }
         writer.execute(() -> {
             int count = 0;
-            for (PendingBackup backup : pending) {
-                if (write(backup) != null) {
-                    count++;
+            try {
+                for (int i = 0; i < pending.size(); i++) {
+                    if (automatic) {
+                        pendingAutoWrites = pending.size() - i;
+                    }
+                    if (write(pending.get(i)) != null) {
+                        count++;
+                    }
+                }
+            } finally {
+                if (automatic) {
+                    pendingAutoWrites = 0;
                 }
             }
             int written = count;
@@ -600,6 +618,12 @@ public class BackupService {
             return;
         }
 
+        int waiting = pendingAutoWrites;
+        if (waiting > 0) {
+            plugin.getLogger().warn(ConsoleText.render(messages, "backup.log.auto_skipped",
+                Arg.number("count", waiting)));
+            return;
+        }
         saveAllAsync("AUTO", count -> {
             if (count > 0) {
                 plugin.getLogger().info(ConsoleText.render(messages, "backup.log.auto_completed",
