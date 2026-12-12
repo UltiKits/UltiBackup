@@ -207,6 +207,15 @@ public class BackupContent {
         return checksum;
     }
     
+    /** Return the checked YAML text, or null if the file or a matching checksum is absent. */
+    public static String readVerified(File file, String expectedChecksum) throws IOException {
+        if (expectedChecksum == null || !file.exists()) {
+            return null;
+        }
+        String source = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        return verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum) ? source : null;
+    }
+
     /**
      * Load content from file.
      *
@@ -225,6 +234,14 @@ public class BackupContent {
         // Match Paper's UTF-8 replacement decoding even when a comment contains malformed bytes.
         String source = expectedChecksum == null ? null
             : new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        BackupContent content = parse(file, source);
+        boolean verified = expectedChecksum != null
+            && verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum);
+        return new LoadedBackup(content, verified);
+    }
+
+    /** Parse the exact text retained by the checksum check. */
+    public static BackupContent parse(File file, String source) throws IOException {
         // Not YamlConfiguration#loadConfiguration: for a body it cannot parse, that logs and returns
         // an EMPTY configuration, every part then reads as blank, and a restore would clear the
         // player's inventory and apply nothing (UltiKits/UltiBackup#21). A file this module wrote
@@ -277,7 +294,7 @@ public class BackupContent {
             throw new IOException("Backup file experience is incomplete or not a number: " + file.getName());
         }
 
-        BackupContent content = BackupContent.builder()
+        return BackupContent.builder()
             .inventoryContents(yaml.getString("inventory", ""))
             // No default: a missing armor or off-hand key means the backup was taken without armor
             // (backup_armor: false writes neither key), which a restore must tell apart from armor that
@@ -290,9 +307,6 @@ public class BackupContent {
             .expProgress((float) yaml.getDouble("expProgress", 0.0))
             .experienceCaptured(hasExperience)
             .build();
-        boolean verified = expectedChecksum != null
-            && verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum);
-        return new LoadedBackup(content, verified);
     }
     
     /**

@@ -520,13 +520,29 @@ public class BackupService {
             return RestoreResult.NOT_FOUND;
         }
         
-        // Verify checksum first
-        if (!verifyChecksum(metadata)) {
+        String path = metadata.getFilePath();
+        if (path == null) {
             return RestoreResult.CHECKSUM_FAILED;
         }
-        
-        // Load and restore content
-        return forceRestore(player, metadata);
+        File file = new File(dataDirectory, path);
+        String source;
+        try {
+            source = BackupContent.readVerified(file, metadata.getChecksum());
+            if (source == null) {
+                return RestoreResult.CHECKSUM_FAILED;
+            }
+        } catch (IOException e) {
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.verify_failed",
+                Arg.string("id", String.valueOf(metadata.getId()))));
+            return RestoreResult.CHECKSUM_FAILED;
+        }
+        try {
+            return applyBackup(player, metadata, BackupContent.parse(file, source));
+        } catch (IOException e) {
+            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.load_failed",
+                Arg.string("id", String.valueOf(metadata.getId()))));
+            return RestoreResult.LOAD_FAILED;
+        }
     }
     
     /**

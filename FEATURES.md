@@ -115,6 +115,12 @@ through `/ul reload`; neither requires an inventory listener or reload event han
 
 ## Backup and Restore Commands
 
+**Normal restores.** The command and the backup menu verify the SHA-256 checksum and restore
+from the same in-memory copy. If the checksum fails, the command stops and warns the player
+that they can run `/backup restore <number> force`. The menu opens a confirmation dialog
+directly. In the restore row below, “every part” means only the parts selected for restore,
+based on what the backup captured and the current settings.
+
 `BackupCommand` — class-level `@CmdExecutor(alias = {"backup", "invbackup", "bk"}, permission =
 "ultibackup.use", description = "backup.command.description")`, `@CmdTarget(PLAYER)`. Its eight
 annotated mappings and the generated help command are listed below.

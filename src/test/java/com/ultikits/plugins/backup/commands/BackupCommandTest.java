@@ -161,13 +161,15 @@ class BackupCommandTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"checksum_failed", "load_failed", "restore_failed"})
+    @ValueSource(strings = {"missing", "checksum_failed", "load_failed", "restore_failed"})
     void restoreReportsReasonWithoutMutatingInventory(String failure) throws Exception {
         var saved = save(3);
         var currentItem = new ItemStack(Material.EMERALD, 9);
         player.getInventory().setItem(0, currentItem);
         var path = saved.getBackupFile().toPath();
-        if (failure.equals("checksum_failed")) {
+        if (failure.equals("missing")) {
+            Files.delete(path);
+        } else if (failure.equals("checksum_failed")) {
             Files.writeString(path, "# changed\n", StandardOpenOption.APPEND);
         } else {
             String body = failure.equals("load_failed") ? "not_a_backup: true\n"
@@ -178,8 +180,8 @@ class BackupCommandTest {
             assertThat(backups.verifyChecksum(backups.getBackup(saved.getId()))).isTrue();
         }
         dispatch("backup restore 1");
-        assertReply(failure);
-        if (failure.equals("checksum_failed")) {
+        assertReply(failure.equals("missing") ? "checksum_failed" : failure);
+        if (failure.equals("missing") || failure.equals("checksum_failed")) {
             assertReply("checksum_hint");
         }
         assertThat(player.getInventory().getItem(0)).isEqualTo(currentItem);
