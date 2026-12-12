@@ -122,7 +122,7 @@ class ForceRestoreConfirmPageTest {
             open(row);
             click(23);
             assertThat(log.messages(Level.WARNING))
-                .containsExactly("Player Admin force-restored corrupted backup force-restore-id to Target");
+                .containsExactly("Player Admin force-restored backup force-restore-id to Target (checksum failed)");
         }
     }
 
@@ -313,10 +313,10 @@ class ForceRestoreConfirmPageTest {
         }
 
         @Override
-        public RestoreResult forceRestore(Player player, BackupMetadata metadata) {
+        public ForcedRestore forceRestoreWithChecksum(Player player, BackupMetadata metadata) {
             restoredTo = player;
             restored = metadata;
-            return result;
+            return new ForcedRestore(result, false);
         }
     }
 }

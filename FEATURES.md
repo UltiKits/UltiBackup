@@ -119,6 +119,11 @@ through `/ul reload`; neither requires an inventory listener or reload event han
 "ultibackup.use", description = "backup.command.description")`, `@CmdTarget(PLAYER)`. Its eight
 annotated mappings and the generated help command are listed below.
 
+**Forced restores.** The force command skips the requirement for a matching checksum.
+At confirmation, the server checks the content it reads for the restore. A checksum mismatch does not block
+the restore. On success, chat and the audit warning report whether the checksum passed or failed.
+The warning identifies the sender, backup ID and target.
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultibackup.backup.admin-create | Create a manual backup for another (online) player; additionally requires the sender hold `ultibackup.admin` (a hand-coded body check, not a declared `@CmdMapping` permission — see Conventions); reads the target's inventory on the main thread and writes asynchronously, as `.create` does (fixed, `UltiKits/UltiBackup#13`) | command | `/backup admin create <player>` | ultibackup.use | player | admin | brief | BackupCommand#adminCreateBackup |
@@ -188,7 +193,7 @@ the defect, not this behaviour).
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.storage.backup-survives-restart | A created backup has two parts that both survive a server restart: its metadata (server ID, player, time, reason, checksum, location) via `DataOperator`/`@Table` in whichever ORM backend the framework has configured, and its actual inventory content as a SHA-256-headed YAML file under `plugins/UltiTools/backups/`. The normal restore command and the backup menu check the checksum before restoring. If the checksum does not match, the command stops and warns the player that they can use a forced restore. To do that, run `/backup restore <number> force`. When restoring from the menu, a mismatch opens a confirmation dialog. The force command also opens that dialog. Confirming a forced restore skips the restore-time checksum check. | persistence | create a backup via any `ultibackup.backup.*` command, then restart the server and read it back via `/backup list` or `/backup restore` | n/a | n/a | admin | detailed | BackupMetadata#BackupMetadata, BackupContent#saveToFile, BackupContent#verifyChecksum |
+| ultibackup.storage.backup-survives-restart | A created backup has two parts that both survive a server restart: its metadata (server ID, player, time, reason, checksum, location) via `DataOperator`/`@Table` in whichever ORM backend the framework has configured, and its actual inventory content as a SHA-256-headed YAML file under `plugins/UltiTools/backups/`. The normal restore command and the backup menu check the checksum before restoring. If the checksum does not match, the command stops and warns the player that they can use a forced restore. To do that, run `/backup restore <number> force`. When restoring from the menu, a mismatch opens a confirmation dialog. The force command also opens that dialog. Confirmation checks the checksum for reporting and allows a mismatch. | persistence | create a backup via any `ultibackup.backup.*` command, then restart the server and read it back via `/backup list` or `/backup restore` | n/a | n/a | admin | detailed | BackupMetadata#BackupMetadata, BackupContent#saveToFile, BackupContent#verifyChecksum |
 
 Sharing MySQL shares only metadata. Each server lists, restores (including forced restores), deletes and prunes its own backups. Keep `plugins/UltiTools/backup-server-id` with the backups across restarts and moves. Give independent installations distinct IDs by letting each generate its own file. Upgrade all servers together so an older instance cannot prune other servers’ rows.
 
