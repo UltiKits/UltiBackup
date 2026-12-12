@@ -15,14 +15,16 @@ import com.ultikits.ultitools.text.Messages;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 
+import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.time.Clock;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.IntStream;
@@ -56,7 +58,10 @@ public class BackupService {
 
     private DataOperator<BackupMetadata> dataOperator;
     private File backupsDirectory;
-    private Plugin bukkitPlugin;
+    private File dataFolder;
+    // One FIFO writer keeps same-tick snapshots in capture order, including across different triggers.
+    private final ExecutorService writer = Executors.newSingleThreadExecutor(
+        Thread.ofPlatform().daemon().name("UltiBackup-writer").factory());
     private final Object[] backupLocks = IntStream.range(0, 32).mapToObj(index -> new Object()).toArray();
 
     /** The legacy minutes key's default; any other value draws the load-time warning. */
@@ -71,10 +76,10 @@ public class BackupService {
     @PostConstruct
     public void init() {
         this.dataOperator = plugin.getDataOperator(BackupMetadata.class);
-        this.bukkitPlugin = Bukkit.getPluginManager().getPlugin("UltiTools");
+        this.dataFolder = Bukkit.getPluginManager().getPlugin("UltiTools").getDataFolder();
 
         // Ensure backups directory exists
-        this.backupsDirectory = new File(bukkitPlugin.getDataFolder(), "backups");
+        this.backupsDirectory = new File(dataFolder, "backups");
         if (!backupsDirectory.exists()) {
             backupsDirectory.mkdirs();
         }
@@ -129,7 +134,7 @@ public class BackupService {
             config.isBackupEnderchest(),
             config.isBackupExp()
         );
-        return new PendingBackup(metadata, content, player.getUniqueId(), player.getName());
+        return new PendingBackup(metadata, content.toYaml(), player.getUniqueId(), player.getName());
     }
 
     /**
@@ -199,7 +204,7 @@ public class BackupService {
         return metadata;
     }
 
-    private File saveNewFile(BackupMetadata metadata, BackupContent content) throws IOException {
+    private File saveNewFile(BackupMetadata metadata, String content) throws IOException {
         String base = metadata.generateFilePath();
         String prefix = base.substring(0, base.length() - ".yml".length()) + "-";
         long sequence;
@@ -213,9 +218,9 @@ public class BackupService {
         }
         while (true) {
             String path = sequence == 0 ? base : prefix + sequence + ".yml";
-            File file = new File(bukkitPlugin.getDataFolder(), path);
+            File file = new File(dataFolder, path);
             try {
-                metadata.setChecksum(content.saveToFile(file));
+                metadata.setChecksum(BackupContent.saveYaml(file, content));
                 metadata.setFilePath(path);
                 return file;
             } catch (FileAlreadyExistsException collision) {
@@ -268,6 +273,18 @@ public class BackupService {
                 Arg.string("file", file.getPath())));
     }
 
+    /** Finish accepted snapshots before the module releases storage. */
+    @PreDestroy
+    public void finishWrites() {
+        writer.close();
+    }
+
+    /** Capture an event snapshot immediately, even if the player is about to disconnect. */
+    public void createBackupAsync(Player player, String reason) {
+        PendingBackup pending = snapshot(player, reason);
+        writer.execute(() -> write(pending));
+    }
+
     /**
      * Backs a player up for a command: the snapshot is taken now, on the calling (main) thread;
      * the file and database writes run asynchronously; {@code whenWritten} then runs back on the main
@@ -280,7 +297,7 @@ public class BackupService {
      */
     public void createBackupAsync(Player player, String reason, Consumer<BackupMetadata> whenWritten) {
         PendingBackup pending = snapshot(player, reason);
-        scheduler.async().run(() -> {
+        writer.execute(() -> {
             BackupMetadata result = write(pending);
             scheduler.global().run(() -> whenWritten.accept(result));
         });
@@ -294,13 +311,17 @@ public class BackupService {
      * @param whenWritten receives the number of backups written, on the main thread
      */
     public void saveAllOnlinePlayersAsync(IntConsumer whenWritten) {
+        saveAllAsync("ADMIN", whenWritten);
+    }
+
+    private void saveAllAsync(String reason, IntConsumer whenWritten) {
         List<PendingBackup> pending = new ArrayList<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (player.hasPermission("ultibackup.auto")) {
-                pending.add(snapshot(player, "ADMIN"));
+                pending.add(snapshot(player, reason));
             }
         }
-        scheduler.async().run(() -> {
+        writer.execute(() -> {
             int count = 0;
             for (PendingBackup backup : pending) {
                 if (write(backup) != null) {
@@ -317,11 +338,11 @@ public class BackupService {
      */
     public static final class PendingBackup {
         private final BackupMetadata metadata;
-        private final BackupContent content;
+        private final String content;
         private final UUID playerUuid;
         private final String playerName;
 
-        PendingBackup(BackupMetadata metadata, BackupContent content, UUID playerUuid, String playerName) {
+        PendingBackup(BackupMetadata metadata, String content, UUID playerUuid, String playerName) {
             this.metadata = metadata;
             this.content = content;
             this.playerUuid = playerUuid;
@@ -499,8 +520,9 @@ public class BackupService {
         dataOperator.delById(metadata.getId());
 
         // Then the cold data file; a failure leaves a file without a row, so name it
-        File file = metadata.getBackupFile();
-        if (!metadata.deleteBackupFile() && file != null) {
+        String path = metadata.getFilePath();
+        File file = path == null || path.isEmpty() ? null : new File(dataFolder, path);
+        if (file != null && file.exists() && !file.delete()) {
             warnFileNotDeleted(metadata, file);
         }
 
@@ -570,19 +592,12 @@ public class BackupService {
             return;
         }
 
-        int count = 0;
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.hasPermission("ultibackup.auto")) {
-                BackupMetadata result = createBackup(player, "AUTO");
-                if (result != null) {
-                    count++;
-                }
+        saveAllAsync("AUTO", count -> {
+            if (count > 0) {
+                plugin.getLogger().info(ConsoleText.render(messages, "backup.log.auto_completed",
+                    Arg.number("count", count)));
             }
-        }
-        if (count > 0) {
-            plugin.getLogger().info(ConsoleText.render(messages, "backup.log.auto_completed",
-                Arg.number("count", count)));
-        }
+        });
     }
     
     /**

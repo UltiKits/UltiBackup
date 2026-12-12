@@ -165,11 +165,11 @@ public class BackupContent {
      * @throws IOException if save fails
      */
     public String saveToFile(File file) throws IOException {
-        // Ensure parent directory exists
-        if (file.getParentFile() != null && !file.getParentFile().exists()) {
-            file.getParentFile().mkdirs();
-        }
+        return saveYaml(file, toYaml());
+    }
 
+    /** Finish Bukkit serialization on the snapshot thread. */
+    public String toYaml() {
         // Create YAML content
         YamlConfiguration yaml = new YamlConfiguration();
         // Written first: a file that has it is of this format and must end with the end marker.
@@ -191,7 +191,15 @@ public class BackupContent {
         // Written last: loadFromFile refuses a file of this format that does not end with it.
         yaml.set(END_MARKER, true);
 
-        String yamlContent = yaml.saveToString();
+        return yaml.saveToString();
+    }
+
+    /** Persist an already serialized snapshot without accessing Bukkit. */
+    public static String saveYaml(File file, String yamlContent) throws IOException {
+        // Ensure parent directory exists
+        if (file.getParentFile() != null && !file.getParentFile().exists()) {
+            file.getParentFile().mkdirs();
+        }
 
         // Calculate SHA-256 checksum
         String checksum = calculateChecksum(yamlContent);

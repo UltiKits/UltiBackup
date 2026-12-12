@@ -317,12 +317,12 @@ class BackupGUITest {
         }
 
         @Override
-        public BackupMetadata createBackup(Player player, String reason) {
+        public void createBackupAsync(Player player, String reason, java.util.function.Consumer<BackupMetadata> callback) {
             createdFor = player;
             createdReason = reason;
             creations++;
             rows = afterCreate;
-            return BackupMetadata.builder().build();
+            callback.accept(BackupMetadata.builder().build());
         }
 
         @Override

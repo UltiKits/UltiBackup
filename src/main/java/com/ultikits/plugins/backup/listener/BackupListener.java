@@ -40,7 +40,7 @@ public class BackupListener implements Listener {
         }
         
         // Create backup before death drops
-        backupService.createBackup(player, "DEATH");
+        backupService.createBackupAsync(player, "DEATH");
     }
     
     /**
@@ -58,6 +58,6 @@ public class BackupListener implements Listener {
             return;
         }
         
-        backupService.createBackup(player, "QUIT");
+        backupService.createBackupAsync(player, "QUIT");
     }
 }

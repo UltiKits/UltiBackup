@@ -7,6 +7,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public final class StorageFault implements AutoCloseable {
     private final BackupService service;
@@ -34,6 +36,13 @@ public final class StorageFault implements AutoCloseable {
         } catch (InvocationTargetException failure) {
             throw failure.getCause();
         }
+    }
+
+    /** A FIFO barrier lets tests inspect storage without racing a write or its retention pass. */
+    public static void awaitWrites(BackupService service) throws Exception {
+        Field writer = BackupService.class.getDeclaredField("writer");
+        writer.setAccessible(true);
+        ((ExecutorService) writer.get(service)).submit(() -> {}).get(10, TimeUnit.SECONDS);
     }
 
     @Override

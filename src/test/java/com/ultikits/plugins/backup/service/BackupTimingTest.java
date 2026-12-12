@@ -61,6 +61,7 @@ class BackupTimingTest {
         assertThat(backups.getBackups(player.getUniqueId())).isEmpty();
         player.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
         ticks.advanceTicksFor(1, schedule);
+        StorageFault.awaitWrites(backups);
         BackupMetadata saved = backups.getBackups(player.getUniqueId()).getFirst();
         assertThat(saved.getBackupReason()).isEqualTo("AUTO");
         assertThat(saved.getBackupTime()).isEqualTo(CAPTURE_TIME.toEpochMilli());

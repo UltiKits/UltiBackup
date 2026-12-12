@@ -264,7 +264,7 @@ class BackupServiceTest {
     }
 
     @Test
-    void automaticBackupsRemainSyncAndIgnoreLegacyInterval() throws Exception {
+    void automaticBackupsWriteAfterScheduledCaptureAndIgnoreLegacyInterval() throws Exception {
         var first = player("First", true);
         var second = player("Second", true);
         var denied = player("Denied", false);
@@ -282,6 +282,8 @@ class BackupServiceTest {
             time.advanceTicksFor(19, schedule);
             assertThat(service.getBackups(first.getUniqueId())).isEmpty();
             time.advanceTicksFor(1, schedule);
+            StorageFault.awaitWrites(service);
+            time.advanceTicks(1);
             for (var allowed : List.of(first, second)) {
                 assertThat(service.getBackups(allowed.getUniqueId())).singleElement().satisfies(row -> {
                     assertThat(row.getBackupReason()).isEqualTo("AUTO");
@@ -295,11 +297,13 @@ class BackupServiceTest {
     }
 
     @Test
-    void autoBackupWithZeroSuccessfulWritesDoesNotLogCompletion() {
+    void autoBackupWithZeroSuccessfulWritesDoesNotLogCompletion() throws Exception {
         config.setAutoBackupEnabled(true);
         player("Denied", false);
         try (var log = new BackupTestLog()) {
             service.autoBackupAll();
+            StorageFault.awaitWrites(service);
+            new TestTime(server).advanceTicks(1);
             assertThat(log.messages(Level.INFO)).isEmpty();
         }
     }

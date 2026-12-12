@@ -39,6 +39,8 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,9 +83,47 @@ class BackupListenerTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"AUTO", "DEATH", "QUIT", "MANUAL"})
+    void creationWritesOffServerThread(String reason) throws Exception {
+        viewer.addAttachment(framework, "ultibackup.auto", true);
+        config.setBackupOnQuit(true);
+        var inserted = new CompletableFuture<Thread>();
+        Thread serverThread = Thread.currentThread();
+        try (var fault = new StorageFault(backups, (actual, method, arguments) -> {
+            Object result = StorageFault.run(actual, method, arguments);
+            if (method.getName().equals("insert")) {
+                inserted.complete(Thread.currentThread());
+            }
+            return result;
+        })) {
+            switch (reason) {
+                case "AUTO" -> {
+                    config.setAutoBackupEnabled(true);
+                    backups.autoBackupIfEnabled();
+                }
+                case "DEATH" -> Bukkit.getPluginManager().callEvent(new PlayerDeathEvent(viewer,
+                    DamageSource.builder(DamageType.GENERIC).build(), new ArrayList<>(), 0,
+                    Component.text("died"), true));
+                case "QUIT" -> Bukkit.getPluginManager().callEvent(new PlayerQuitEvent(viewer,
+                    Component.text("left"), PlayerQuitEvent.QuitReason.DISCONNECTED));
+                default -> {
+                    browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+                    time.advanceTicks(1);
+                    click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+                }
+            }
+            StorageFault.awaitWrites(backups);
+            time.advanceTicks(2);
+            assertThat(inserted.get(5, TimeUnit.SECONDS)).as(reason).isNotSameAs(serverThread);
+        } finally {
+            config.setAutoBackupEnabled(false);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"DEATH,true,true", "DEATH,false,true", "DEATH,true,false",
         "QUIT,true,true", "QUIT,false,true", "QUIT,true,false"})
-    void deathAndQuitEventsApplyTheirOwnSettingAndPermission(String reason, boolean enabled, boolean permitted) {
+    void deathAndQuitEventsApplyTheirOwnSettingAndPermission(String reason, boolean enabled, boolean permitted) throws Exception {
         viewer.addAttachment(framework, "ultibackup.auto", permitted);
         var item = new ItemStack(Material.DIAMOND, 5);
         viewer.getInventory().setItem(0, item);
@@ -98,6 +138,7 @@ class BackupListenerTest {
                 PlayerQuitEvent.QuitReason.DISCONNECTED));
         }
 
+        StorageFault.awaitWrites(backups);
         var rows = backups.getBackups(viewer.getUniqueId());
         if (enabled && permitted) {
             assertThat(rows).hasSize(1);
@@ -127,11 +168,13 @@ class BackupListenerTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void openingAnotherOwnersMenuDoesNotGrantCreationPermission(boolean admin) {
+    void openingAnotherOwnersMenuDoesNotGrantCreationPermission(boolean admin) throws Exception {
         viewer.addAttachment(framework, "ultibackup.admin", admin);
         open();
         click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
         if (admin) {
+            StorageFault.awaitWrites(backups);
+            time.advanceTicks(2);
             assertReply(viewer, "created");
             assertThat(backups.getBackups(target.getUniqueId())).singleElement().satisfies(row -> {
                 assertThat(row.getBackupReason()).isEqualTo("MANUAL");
@@ -156,6 +199,8 @@ class BackupListenerTest {
             return StorageFault.run(actual, method, arguments);
         })) {
             click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            StorageFault.awaitWrites(backups);
+            time.advanceTicks(2);
         }
         assertReply(viewer, "create_failed");
         assertThat(backups.getBackups(target.getUniqueId())).isEmpty();
