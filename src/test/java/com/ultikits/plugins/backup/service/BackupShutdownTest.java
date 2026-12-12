@@ -20,6 +20,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,6 +43,8 @@ class BackupShutdownTest {
         var player = server.addPlayer("Owner");
         var writer = StorageFault.writer(backups);
         var inserting = new CountDownLatch(1);
+        var uncaught = new AtomicReference<Throwable>();
+        var worker = new AtomicReference<Thread>();
         var committed = new ArrayList<String>();
         var last = new ItemStack(Material.EMERALD);
         try (var fault = new StorageFault(backups, (actual, method, args) -> {
@@ -49,6 +52,8 @@ class BackupShutdownTest {
                 return StorageFault.run(actual, method, args);
             }
             // Hold the first insert until the framework actually starts draining the queue.
+            worker.compareAndSet(null, Thread.currentThread());
+            Thread.currentThread().setUncaughtExceptionHandler((thread, error) -> uncaught.set(error));
             inserting.countDown();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (!writer.isShutdown() && System.nanoTime() < deadline) {
@@ -61,13 +66,16 @@ class BackupShutdownTest {
             player.getInventory().setItem(0, new ItemStack(Material.DIAMOND));
             backups.createBackupAsync(player, "DEATH");
             assertThat(inserting.await(5, TimeUnit.SECONDS)).isTrue();
+            backups.createBackupAsync(player, "MANUAL", ignored -> {});
             player.getInventory().setItem(0, last);
             backups.createBackupAsync(player, "QUIT");
             player.getInventory().clear();
 
             UltiTools.getInstance().getPluginManager().unregister(module);
             assertThat(writer.isTerminated()).isTrue();
-            assertThat(committed).containsExactly("DEATH", "QUIT");
+            worker.get().join(5000);
+            assertThat(uncaught.get()).isNull();
+            assertThat(committed).containsExactly("DEATH", "MANUAL", "QUIT");
         }
 
         var rows = backups.getBackups(player.getUniqueId());

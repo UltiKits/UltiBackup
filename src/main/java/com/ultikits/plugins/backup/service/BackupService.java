@@ -25,6 +25,7 @@ import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.IntStream;
@@ -281,6 +282,17 @@ public class BackupService {
         writer.close();
     }
 
+    private void replyOnServer(Runnable reply) {
+        if (writer.isShutdown()) {
+            return;
+        }
+        try {
+            scheduler.global().run(reply);
+        } catch (RejectedExecutionException unloaded) {
+            // UltiTools retires the scheduler before the drain starts. Never run UI callbacks here.
+        }
+    }
+
     /** Capture an event snapshot immediately, even if the player is about to disconnect. */
     public void createBackupAsync(Player player, String reason) {
         PendingBackup pending = snapshot(player, reason);
@@ -301,7 +313,7 @@ public class BackupService {
         PendingBackup pending = snapshot(player, reason);
         writer.execute(() -> {
             BackupMetadata result = write(pending);
-            scheduler.global().run(() -> whenWritten.accept(result));
+            replyOnServer(() -> whenWritten.accept(result));
         });
     }
 
@@ -347,7 +359,7 @@ public class BackupService {
                 }
             }
             int written = count;
-            scheduler.global().run(() -> whenWritten.accept(written));
+            replyOnServer(() -> whenWritten.accept(written));
         });
     }
 
@@ -517,7 +529,7 @@ public class BackupService {
     public void deleteBackupAsync(BackupMetadata metadata, Consumer<Boolean> whenDeleted) {
         writer.execute(() -> {
             boolean deleted = deleteBackup(metadata);
-            scheduler.global().run(() -> whenDeleted.accept(deleted));
+            replyOnServer(() -> whenDeleted.accept(deleted));
         });
     }
 
