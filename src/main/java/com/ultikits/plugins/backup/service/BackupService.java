@@ -495,6 +495,14 @@ public class BackupService {
         }
     }
     
+    /** Queue a browser deletion behind earlier writes and report its outcome on the server thread. */
+    public void deleteBackupAsync(BackupMetadata metadata, Consumer<Boolean> whenDeleted) {
+        writer.execute(() -> {
+            boolean deleted = deleteBackup(metadata);
+            scheduler.global().run(() -> whenDeleted.accept(deleted));
+        });
+    }
+
     /**
      * Delete a backup.
      *

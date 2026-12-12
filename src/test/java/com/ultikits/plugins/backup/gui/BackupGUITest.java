@@ -332,9 +332,9 @@ class BackupGUITest {
         }
 
         @Override
-        public boolean deleteBackup(BackupMetadata metadata) {
+        public void deleteBackupAsync(BackupMetadata metadata, java.util.function.Consumer<Boolean> callback) {
             rows = afterDelete;
-            return true;
+            callback.accept(true);
         }
     }
 }

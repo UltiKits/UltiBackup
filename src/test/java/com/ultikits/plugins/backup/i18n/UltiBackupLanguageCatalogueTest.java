@@ -72,7 +72,7 @@ class UltiBackupLanguageCatalogueTest {
             new DynamicSite(MAIN + "gui/BackupPreviewGUI.java", "section.label", "Preview section label",
                     "backup.preview.tab_inventory", "backup.preview.tab_armor", "backup.preview.tab_enderchest"),
             new DynamicSite(MAIN + "gui/BackupGUI.java",
-                    "backupService.deleteBackup(row) ? \"backup.message.deleted\" : \"backup.message.not_found\"",
+                    "deleted ? \"backup.message.deleted\" : \"backup.message.not_found\"",
                     "Deletion outcome", "backup.message.deleted", "backup.message.not_found")
     );
 

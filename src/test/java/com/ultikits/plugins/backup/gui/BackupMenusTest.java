@@ -4,6 +4,7 @@ import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
+import com.ultikits.plugins.backup.service.StorageFault;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
@@ -94,7 +95,7 @@ class BackupMenusTest {
     }
 
     @Test
-    void rightClickChecksPermissionsBeforeDeleting() {
+    void rightClickChecksPermissionsBeforeDeleting() throws Exception {
         var framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         owner.addAttachment(framework, "ultibackup.delete", false);
         owner.addAttachment(framework, "ultibackup.admin", false);
@@ -107,6 +108,8 @@ class BackupMenusTest {
 
         owner.addAttachment(framework, "ultibackup.delete", true);
         click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        time.advanceTicks(2);
+        StorageFault.awaitWrites(backups);
         time.advanceTicks(2);
         assertThat(backups.getBackup(saved.getId())).isNull();
         assertThat(saved.getBackupFile()).doesNotExist();
