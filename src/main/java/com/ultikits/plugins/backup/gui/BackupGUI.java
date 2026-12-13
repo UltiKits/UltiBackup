@@ -125,11 +125,21 @@ public class BackupGUI {
             Player target = Bukkit.getPlayer(targetUuid);
             if (target == null) {
                 send(viewer, "backup.message.player_offline", Arg.string("player", targetName));
-            } else if (backupService.createBackup(target, "MANUAL") == null) {
-                send(viewer, "backup.message.create_failed");
             } else {
-                send(viewer, "backup.message.created");
-                refresh(click.session());
+                GridSession session = click.session();
+                backupService.createBackupAsync(target, "MANUAL", result -> {
+                    if (!viewer.isOnline()) {
+                        return;
+                    }
+                    if (result == null) {
+                        send(viewer, "backup.message.create_failed");
+                        return;
+                    }
+                    send(viewer, "backup.message.created");
+                    if (session.isOpen()) {
+                        refresh(session);
+                    }
+                });
             }
         }
 
@@ -139,8 +149,13 @@ public class BackupGUI {
                 send(viewer, "backup.message.no_permission");
                 return;
             }
-            send(viewer, backupService.deleteBackup(row) ? "backup.message.deleted" : "backup.message.not_found");
-            refresh(click.session());
+            GridSession session = click.session();
+            backupService.deleteBackupAsync(row, deleted -> {
+                if (viewer.isOnline() && session.isOpen()) {
+                    send(viewer, deleted ? "backup.message.deleted" : "backup.message.not_found");
+                    refresh(session);
+                }
+            });
         }
 
         private void refresh(GridSession session) {

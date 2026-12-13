@@ -39,6 +39,9 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,9 +84,47 @@ class BackupListenerTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"AUTO", "DEATH", "QUIT", "MANUAL"})
+    void creationWritesOffServerThread(String reason) throws Exception {
+        viewer.addAttachment(framework, "ultibackup.auto", true);
+        config.setBackupOnQuit(true);
+        var inserted = new CompletableFuture<Thread>();
+        Thread serverThread = Thread.currentThread();
+        try (var fault = new StorageFault(backups, (actual, method, arguments) -> {
+            Object result = StorageFault.run(actual, method, arguments);
+            if (method.getName().equals("insert")) {
+                inserted.complete(Thread.currentThread());
+            }
+            return result;
+        })) {
+            switch (reason) {
+                case "AUTO" -> {
+                    config.setAutoBackupEnabled(true);
+                    backups.autoBackupIfEnabled();
+                }
+                case "DEATH" -> Bukkit.getPluginManager().callEvent(new PlayerDeathEvent(viewer,
+                    DamageSource.builder(DamageType.GENERIC).build(), new ArrayList<>(), 0,
+                    Component.text("died"), true));
+                case "QUIT" -> Bukkit.getPluginManager().callEvent(new PlayerQuitEvent(viewer,
+                    Component.text("left"), PlayerQuitEvent.QuitReason.DISCONNECTED));
+                default -> {
+                    browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+                    time.advanceTicks(1);
+                    click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+                }
+            }
+            assertThat(inserted.get(5, TimeUnit.SECONDS)).as(reason).isNotSameAs(serverThread);
+            StorageFault.awaitWrites(backups);
+            time.advanceTicks(2);
+        } finally {
+            config.setAutoBackupEnabled(false);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"DEATH,true,true", "DEATH,false,true", "DEATH,true,false",
         "QUIT,true,true", "QUIT,false,true", "QUIT,true,false"})
-    void deathAndQuitEventsApplyTheirOwnSettingAndPermission(String reason, boolean enabled, boolean permitted) {
+    void deathAndQuitEventsApplyTheirOwnSettingAndPermission(String reason, boolean enabled, boolean permitted) throws Exception {
         viewer.addAttachment(framework, "ultibackup.auto", permitted);
         var item = new ItemStack(Material.DIAMOND, 5);
         viewer.getInventory().setItem(0, item);
@@ -98,6 +139,7 @@ class BackupListenerTest {
                 PlayerQuitEvent.QuitReason.DISCONNECTED));
         }
 
+        StorageFault.awaitWrites(backups);
         var rows = backups.getBackups(viewer.getUniqueId());
         if (enabled && permitted) {
             assertThat(rows).hasSize(1);
@@ -127,11 +169,13 @@ class BackupListenerTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void openingAnotherOwnersMenuDoesNotGrantCreationPermission(boolean admin) {
+    void openingAnotherOwnersMenuDoesNotGrantCreationPermission(boolean admin) throws Exception {
         viewer.addAttachment(framework, "ultibackup.admin", admin);
         open();
         click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
         if (admin) {
+            StorageFault.awaitWrites(backups);
+            time.advanceTicks(2);
             assertReply(viewer, "created");
             assertThat(backups.getBackups(target.getUniqueId())).singleElement().satisfies(row -> {
                 assertThat(row.getBackupReason()).isEqualTo("MANUAL");
@@ -156,6 +200,8 @@ class BackupListenerTest {
             return StorageFault.run(actual, method, arguments);
         })) {
             click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            StorageFault.awaitWrites(backups);
+            time.advanceTicks(2);
         }
         assertReply(viewer, "create_failed");
         assertThat(backups.getBackups(target.getUniqueId())).isEmpty();
@@ -207,9 +253,44 @@ class BackupListenerTest {
         assertThat(target.getInventory().getItem(0)).isEqualTo(sentinel);
     }
 
+    @Test
+    void browserDeleteQueuesBehindPendingWriteWithoutBlockingTheClick() throws Exception {
+        viewer.addAttachment(framework, "ultibackup.admin", true);
+        var old = save();
+        open();
+        var inserting = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var writer = new CompletableFuture<Thread>();
+        var deleting = new CompletableFuture<Thread>();
+        try (var fault = new StorageFault(backups, (actual, method, arguments) -> {
+            if (method.getName().equals("insert")) {
+                writer.complete(Thread.currentThread());
+                inserting.countDown();
+                release.await(5, TimeUnit.SECONDS);
+            } else if (method.getName().equals("delById")) {
+                deleting.complete(Thread.currentThread());
+            }
+            return StorageFault.run(actual, method, arguments);
+        })) {
+            backups.createBackupAsync(target, "DEATH");
+            try {
+                assertThat(inserting.await(5, TimeUnit.SECONDS)).isTrue();
+                click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+                assertThat(deleting).isNotDone();
+            } finally {
+                release.countDown();
+            }
+            StorageFault.awaitWrites(backups);
+            assertThat(deleting).isCompletedWithValue(writer.join());
+            time.advanceTicks(2);
+            assertReply(viewer, "deleted");
+            assertThat(backups.getBackup(old.getId())).isNull();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void adminDeleteReportsWhetherTheRowWasAlreadyGone(boolean stale) {
+    void adminDeleteReportsWhetherTheRowWasAlreadyGone(boolean stale) throws Exception {
         viewer.addAttachment(framework, "ultibackup.admin", true);
         var row = save();
         open();
@@ -217,6 +298,8 @@ class BackupListenerTest {
             assertThat(backups.deleteBackup(row)).isTrue();
         }
         click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        StorageFault.awaitWrites(backups);
+        time.advanceTicks(2);
         assertReply(viewer, stale ? "not_found" : "deleted");
         assertThat(backups.getBackup(row.getId())).isNull();
         assertThat(row.getBackupFile()).doesNotExist();

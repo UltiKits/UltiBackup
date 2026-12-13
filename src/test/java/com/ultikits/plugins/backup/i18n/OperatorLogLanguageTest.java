@@ -227,6 +227,8 @@ class OperatorLogLanguageTest {
         player.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.auto", true);
         Scheduled schedule = BackupService.class.getMethod("autoBackupIfEnabled").getAnnotation(Scheduled.class);
         new TestTime(server).advanceTicksFor(20, schedule);
+        StorageFault.awaitWrites(service);
+        new TestTime(server).advanceTicks(1);
         assertThat(service.getBackups(player.getUniqueId())).hasSize(1).allMatch(service::verifyChecksum);
         assertLogged(Level.INFO, "backup.log.auto_completed", Arg.number("count", 1));
     }
