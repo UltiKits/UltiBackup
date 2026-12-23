@@ -7,15 +7,36 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [4.0.0] - 2026-12-24
 
+### Upgrade notes
+
+- Before upgrading, stop the server and back up `plugins/UltiTools/backups/`, the database and, if it exists, `plugins/UltiTools/backup-server-id`. Update UltiTools-API to 7.8.0, then replace the module JAR.
+- Keep `plugins/UltiTools/backup-server-id`, which this version creates. Restore it together with the backups and the database when you move or restore the same server; without it, a new ID is made and earlier backups are no longer listed. Never copy it to another server.
+- If several servers share MySQL, upgrade them one at a time and let each finish loading before you start the next. The first one adds a `server_id` column to `backup_metadata`. If two start together, one may refuse to load the module; restart that server, no data is affected.
+- To go back to 3.0.0, restore the copy you made before upgrading, on every server that shares the database. If you change only the JAR on a shared database, 3.0.0 again lists and removes the backups of other servers.
+- 升级前请停服，并备份 `plugins/UltiTools/backups/`、数据库，以及已有的 `plugins/UltiTools/backup-server-id`。先把 UltiTools-API 更新到 7.8.0，再替换模块 JAR。
+- 请保留本版本新建的 `plugins/UltiTools/backup-server-id`。迁移或还原同一台服务器时，要与备份目录、数据库一起还原；缺少它会生成新标识，之前的备份不再列出。切勿复制到其他服务器。
+- 多台服务器共用 MySQL 时请逐台升级，等一台加载完成再启动下一台。第一台会给 `backup_metadata` 表新增 `server_id` 列。两台同时启动时，其中一台可能拒绝加载本模块，重启那台即可，数据不受影响。
+- 如需换回 3.0.0，请还原升级前的备份；共用数据库的服务器要一起换回。共用数据库时如果只换 JAR，3.0.0 又会列出并清理其他服务器的备份。
+
 ### Changed
 
-- Require UltiTools-API 7.8.0 or later (`api-version: 780`, previously 7.1.0). Upgrade the framework before replacing the module JAR; an older framework refuses to load this module. Commands, configuration, stored backups and database columns are unchanged.
+- Servers sharing a database now list, restore, delete and prune only their own backups. A backup made before this version is listed only on the server that still has its intact file (#57).
+- Backups are now written in the background, so automatic, death, quit and menu backups no longer pause the server. If an automatic round is still being written when the next one is due, that round is skipped with a warning. Stopping the server waits for backups still in the queue (#58).
+- 共用数据库的服务器现在只列出、恢复、删除和清理自己的备份。本版本之前创建的备份，只在仍保有完好文件的那台服务器上列出（#57）。
+- 备份改在后台写入，自动、死亡、退出和菜单触发的备份不再卡住服务器。下一轮自动备份开始时若上一轮还没写完，会跳过该轮并记录警告。停服时会等待排队中的备份写完（#58）。
+- Require UltiTools-API 7.8.0 or later (`api-version: 780`, previously 7.1.0). Upgrade the framework before replacing the module JAR; an older framework refuses to load this module.
 - UltiTools-API 7.8.0 changes two storage defaults. On SQLite, `sqlite.synchronous` is now `NORMAL`: a power loss or operating system crash can lose the last few commits, so a recent backup may no longer be listed although its file is still on disk. Set it to `FULL` in the framework's `config.yml` and restart to sync every commit. On MySQL, a statement that gets no reply for 30 seconds now fails (`mysql.socketTimeout`, previously unlimited).
-- 最低要求提高到 UltiTools-API 7.8.0（`api-version: 780`，此前为 7.1.0）。请先升级框架，再替换模块 JAR；更早的框架会拒绝加载本模块。命令、配置、已有备份和数据库列不变。
+- 最低要求提高到 UltiTools-API 7.8.0（`api-version: 780`，此前为 7.1.0）。请先升级框架，再替换模块 JAR；更早的框架会拒绝加载本模块。
 - UltiTools-API 7.8.0 改了两个存储默认值。SQLite 的 `sqlite.synchronous` 现为 `NORMAL`：断电或操作系统崩溃可能丢失最后几次提交，最近的备份可能不再列出，但文件仍在磁盘上。如需每次提交都落盘，请在框架的 `config.yml` 中设为 `FULL` 并重启。MySQL 语句 30 秒内没有响应即报错（`mysql.socketTimeout`，此前不限时）。
 
 ### Fixed
 
+- Restoring a backup whose ender chest was empty now empties the ender chest; before, items added since stayed in it. This applies when `backup_enderchest` is on (#70).
+- A restore now applies exactly the contents that passed the checksum, even if the file is replaced meanwhile (#68).
+- `/backup restore <number> force` now warns about a damaged backup only when the check fails, and the result message and the log say whether it passed (#64, #66).
+- 恢复末影箱为空的备份时，现在会清空末影箱；此前，之后放进去的物品会留在里面。仅在 `backup_enderchest` 开启时生效（#70）。
+- 恢复时应用的就是通过校验的那份内容，即使文件在此期间被替换（#68）。
+- `/backup restore <编号> force` 现在只在校验失败时警告备份损坏，结果提示和日志会写明校验是否通过（#64、#66）。
 - Keep the backup file when the database connection is lost while its record is being saved, for example after the MySQL timeout above. MySQL may still store the record afterwards; before, the file had already been deleted, leaving a listed backup that could not be restored. The backup is still reported as failed, and the console names the kept file.
 - 保存备份记录时数据库连接中断（例如上述 MySQL 超时），现在会保留备份文件。MySQL 之后仍可能写入该记录；此前文件已被删除，列表中会留下无法恢复的备份。该次备份仍提示失败，控制台会写明保留的文件。
 
