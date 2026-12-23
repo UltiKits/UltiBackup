@@ -82,6 +82,17 @@ backup_exp: true               # 是否备份经验值
 - The old minutes key `auto_backup.interval` drives nothing but is still checked against 1-1440: a value outside that
   range refuses the module at start and makes this module's `/ul reload` fail. Keep it within 1-1440, or delete the
   line (the module adds it back with its default 30 at the next start).
+- 多台服务器共享 MySQL 且 `backup_metadata` 表还没有 `server_id` 列时，请逐台升级：等第一台加载完成后再启动下一台。同时启动时，
+  其中一台可能因该列已被另一台添加而拒绝加载本模块；重启这台服务器即可，数据不受影响。
+- When several servers share MySQL and `backup_metadata` has no `server_id` column yet, upgrade them one at a time: let
+  the first finish loading before starting the next. If they start together, one may refuse to load this module because
+  the other has just added the column. Restart that server; no data is affected.
+- 保存备份时数据库连接中断，插件无法确认记录是否已写入，玩家仍会看到「创建备份失败」。备份文件会保留，控制台会写明其路径。
+- If the database connection is lost while a backup is being saved, the module cannot tell whether the record was
+  stored, and the player still sees that the backup failed. The backup file is kept and the console names it.
+- 删除备份时数据库超时，但删除随后生效，会在 `backups/` 目录留下一个没有记录的旧文件，不影响其他备份。
+- If deleting a backup times out but the database completes it afterwards, its old file stays in `backups/` without a
+  record. Other backups are not affected.
 
 ## 📜 命令
 

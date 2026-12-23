@@ -27,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -37,6 +38,9 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -48,6 +52,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
+import java.util.stream.Stream;
 
 import static com.ultikits.plugins.backup.service.BackupService.RestoreResult.*;
 import static org.assertj.core.api.Assertions.*;
@@ -337,6 +342,55 @@ class BackupServiceTest {
         assertThat(service.deleteBackup(saved)).isTrue();
         assertThat(service.getBackup(saved.getId())).isNull();
         assertThat(saved.getBackupFile()).doesNotExist();
+    }
+
+    static Stream<SQLException> lostConnections() {
+        return Stream.of(
+            new SQLRecoverableException("Read timed out"),
+            new SQLNonTransientConnectionException("Connection closed"),
+            new SQLException("Communications link failure", "08S01"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("lostConnections")
+    void insertThatLandsAfterItsConnectionIsLostKeepsARestorableBackup(SQLException lost) throws Exception {
+        var owner = player("Owner", true);
+        var attempted = new ArrayList<BackupMetadata>();
+        try (var log = new BackupTestLog(); var fault = failingInsert(attempted, lost)) {
+            assertThat(create(owner, "DEATH")).isNull();
+            assertThat(log.messages(Level.SEVERE)).containsExactly(ConsoleText.render(messages,
+                "backup.log.insert_unconfirmed", Arg.string("player", owner.getName()),
+                Arg.string("file", attempted.getFirst().getFilePath())));
+        }
+        assertThat(attempted.getFirst().getBackupFile()).isFile();
+
+        // The database finishes the blocked statement after the client has given up.
+        rows.insert(attempted.getFirst());
+        owner.getInventory().clear();
+        var listed = service.getBackups(owner.getUniqueId());
+        assertThat(listed).hasSize(1);
+        assertThat(service.restoreBackup(owner, listed.getFirst())).isEqualTo(SUCCESS);
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+    }
+
+    @Test
+    void insertRefusedByTheDatabaseLeavesNoFile() throws Exception {
+        var attempted = new ArrayList<BackupMetadata>();
+        try (var fault = failingInsert(attempted, new SQLException("Column cannot be null", "23000"))) {
+            assertThat(create(player("Owner", true), "MANUAL")).isNull();
+        }
+        assertThat(attempted).hasSize(1);
+        assertThat(attempted.getFirst().getBackupFile()).doesNotExist();
+    }
+
+    private StorageFault failingInsert(List<BackupMetadata> attempted, SQLException cause) throws Exception {
+        return new StorageFault(service, (actual, method, args) -> {
+            if (method.getName().equals("insert")) {
+                attempted.add((BackupMetadata) args[0]);
+                throw new IllegalStateException("Simulated insert failure", new RuntimeException(cause));
+            }
+            return StorageFault.run(actual, method, args);
+        });
     }
 
     @Test

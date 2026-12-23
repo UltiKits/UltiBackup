@@ -10,7 +10,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Require UltiTools-API 7.8.0 or later (`api-version: 780`, previously 7.1.0). Upgrade the framework before replacing the module JAR; an older framework refuses to load this module. Commands, configuration, stored backups and database columns are unchanged.
+- UltiTools-API 7.8.0 changes two storage defaults. On SQLite, `sqlite.synchronous` is now `NORMAL`: a power loss or operating system crash can lose the last few commits, so a recent backup may no longer be listed although its file is still on disk. Set it to `FULL` in the framework's `config.yml` and restart to sync every commit. On MySQL, a statement that gets no reply for 30 seconds now fails (`mysql.socketTimeout`, previously unlimited).
 - 最低要求提高到 UltiTools-API 7.8.0（`api-version: 780`，此前为 7.1.0）。请先升级框架，再替换模块 JAR；更早的框架会拒绝加载本模块。命令、配置、已有备份和数据库列不变。
+- UltiTools-API 7.8.0 改了两个存储默认值。SQLite 的 `sqlite.synchronous` 现为 `NORMAL`：断电或操作系统崩溃可能丢失最后几次提交，最近的备份可能不再列出，但文件仍在磁盘上。如需每次提交都落盘，请在框架的 `config.yml` 中设为 `FULL` 并重启。MySQL 语句 30 秒内没有响应即报错（`mysql.socketTimeout`，此前不限时）。
+
+### Fixed
+
+- Keep the backup file when the database connection is lost while its record is being saved, for example after the MySQL timeout above. MySQL may still store the record afterwards; before, the file had already been deleted, leaving a listed backup that could not be restored. The backup is still reported as failed, and the console names the kept file.
+- 保存备份记录时数据库连接中断（例如上述 MySQL 超时），现在会保留备份文件。MySQL 之后仍可能写入该记录；此前文件已被删除，列表中会留下无法恢复的备份。该次备份仍提示失败，控制台会写明保留的文件。
 
 ## [3.0.0] - 2026-12-07
 

@@ -29,6 +29,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.util.*;
@@ -106,7 +108,7 @@ public class BackupService {
         config.addChangeListener(reloaded -> warnIfLegacyIntervalSet());
     }
 
-    // The ORM creates new tables but leaves existing MySQL and SQLite schemas unchanged.
+    // The framework normally adds this column when it opens the table; this only covers a table still without it.
     private static void migrateOwnership(JdbcTransactionManager jdbc) {
         jdbc.begin();
         try {
@@ -235,8 +237,12 @@ public class BackupService {
             dataOperator.insert(metadata);
         } catch (RuntimeException e) {
             // An error does not prove nothing was committed (a connection lost after the commit), so the
-            // file is removed only once the row is confirmed absent (UltiBackup#29)
+            // file is removed only once the row is confirmed absent (UltiBackup#29). After a lost
+            // connection an absent row proves nothing: the database may still finish the insert.
             Boolean stored = rowExistsFor(metadata);
+            if (Boolean.FALSE.equals(stored) && connectionLost(e)) {
+                stored = null;
+            }
             if (stored == null) {
                 plugin.getLogger().error(e, ConsoleText.render(messages, "backup.log.insert_unconfirmed",
                 Arg.string("player", pending.playerName),
@@ -323,6 +329,17 @@ public class BackupService {
         } catch (RuntimeException lookupFailure) {
             return null;
         }
+    }
+
+    /** Whether the client lost the database (a read timeout included) and so cannot know a write's outcome. */
+    private static boolean connectionLost(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLRecoverableException || cause instanceof SQLNonTransientConnectionException
+                || cause instanceof SQLException sql && sql.getSQLState() != null && sql.getSQLState().startsWith("08")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
