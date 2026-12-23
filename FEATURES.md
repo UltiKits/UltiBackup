@@ -156,7 +156,7 @@ and again in its
 | ultibackup.gui.backup-preview | Read-only Grid with inventory, armor+offhand and ender-chest tabs. Preview items cannot be taken or used to change the backup; Close only closes the inventory | gui | shift+left-click a backup item in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#open |
 | ultibackup.gui.force-restore-confirm | The confirmation shows the backup time and player. Only a failed checksum check adds a corruption warning. Confirm skips checksum verification, not validation of the data to be applied. Invalid or incomplete file structure is refused as a load failure. If a part that is not empty cannot be decoded (including out-of-range slots) or the experience values to apply are invalid, the restore fails without changing any part of the player state (`UltiKits/UltiBackup#21`). Cancel does not restore anything | gui | `/backup restore <number> force`, or left-click a backup with a failed checksum in the browser. Plain `/backup restore <number>` only reports that a checksum failed | n/a | n/a | player | detailed | ForceRestoreConfirmPage#open, BackupContent#restoreToPlayer |
 
-| Gesture | 6.x | 7.1.0 Grid |
+| Gesture | 6.x | 7.x Grid |
 |---|---|---|
 | Double-click a backup icon to collect matching stacks | First click acts as the ordinary left click; the inventory event is cancelled | The double-click event does not invoke the icon action or collect items |
 | Repeat a left-click on the same icon within 250 ms | Both callbacks can run | The repeated callback is suppressed |
