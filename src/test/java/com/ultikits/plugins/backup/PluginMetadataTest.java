@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The release metadata the framework reads from the shipped {@code plugin.yml}, pinned against the
  * repository's own records (UltiKits/UltiTools-Reborn#474, #544).
  * <ul>
- *   <li>{@code api-version} is the lowest UltiTools level this build runs on. This module uses the
- *       scheduler, message catalogues and UI service from UltiTools 7.1.0.</li>
+ *   <li>{@code api-version} is the lowest UltiTools level this build supports: the version it
+ *       is compiled and tested against, 7.8.0.</li>
  *   <li>{@code identify-string} is the key the framework's update check and {@code /upm update} use to
  *       find this module in the UltiCloud catalogue; a module without it is skipped by both. It must
  *       equal {@code identifyString} in {@code ultikits.json}, the record the catalogue entry is
@@ -37,10 +37,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Files outside the test classpath are found from the project directory Surefire reports
  * ({@code basedir}), not from whatever directory the runner started in.
  */
-@DisplayName("Release metadata: api-version 710, identify-string and the README's framework floor")
+@DisplayName("Release metadata: api-version 780, identify-string and the README's framework floor")
 class PluginMetadataTest {
 
-    private static final int REQUIRED_API_VERSION = 710;
+    private static final int REQUIRED_API_VERSION = 780;
 
     /** The README's UltiTools-API badge, e.g. {@code UltiTools--API-6.3.0%2B-blue}. */
     private static final Pattern BADGE = Pattern.compile("UltiTools--API-(\\d+\\.\\d+\\.\\d+)(?:%2B|\\+)?-");
@@ -89,8 +89,8 @@ class PluginMetadataTest {
     }
 
     @Test
-    @DisplayName("plugin.yml declares api-version 710")
-    void declaresApiVersion710() throws Exception {
+    @DisplayName("plugin.yml declares api-version 780")
+    void declaresApiVersion780() throws Exception {
         YamlConfiguration yml = shippedPluginYml();
         // Control: this is the module's own descriptor, not some other plugin.yml on the classpath.
         assertThat(yml.getString("main")).as("control: main class").isEqualTo(UltiBackup.class.getName());
@@ -112,14 +112,14 @@ class PluginMetadataTest {
     }
 
     @Test
-    @DisplayName("the README's badge and every framework minimum in its prose name UltiTools 7.1")
+    @DisplayName("the README's badge and every framework minimum in its prose name UltiTools 7.8")
     void readmeNamesTheDeclaredFloor() throws Exception {
         String text = read(projectFile("README.md"));
         Matcher badge = BADGE.matcher(text);
         // Control: the badge is really there and parsed, so the comparison below is not vacuous.
         assertThat(badge.find()).as("README carries the UltiTools-API badge").isTrue();
         assertThat(namesLevel(badge.group(1), REQUIRED_API_VERSION))
-                .as("badge %s names UltiTools 7.1", badge.group(1))
+                .as("badge %s names UltiTools 7.8", badge.group(1))
                 .isTrue();
 
         List<String> stale = new ArrayList<>();
@@ -129,7 +129,7 @@ class PluginMetadataTest {
                 stale.add(claim.group());
             }
         }
-        assertThat(stale).as("framework minimums in the README that are not 7.1").isEmpty();
+        assertThat(stale).as("framework minimums in the README that are not 7.8").isEmpty();
     }
 
     @Test

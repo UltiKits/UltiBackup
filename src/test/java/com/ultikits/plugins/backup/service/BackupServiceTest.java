@@ -96,7 +96,7 @@ class BackupServiceTest {
     void upgradesLegacyBackupTable() throws Exception {
         var owner = player("Owner", true);
         var legacy = create(owner, "MANUAL");
-        var manager = (JdbcTransactionManager) module.getContext().getBean(TransactionManager.class);
+        var manager = (JdbcTransactionManager) module.getBeanRegistry().getBean(TransactionManager.class);
         manager.begin();
         try (var statement = manager.getConnection().createStatement()) {
             statement.executeUpdate("ALTER TABLE backup_metadata DROP COLUMN server_id");

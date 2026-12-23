@@ -89,7 +89,7 @@ public class BackupService {
     @PostConstruct
     public void init() {
         this.dataOperator = plugin.getDataOperator(BackupMetadata.class);
-        if (plugin.getContext().getBean(TransactionManager.class) instanceof JdbcTransactionManager jdbc) {
+        if (plugin.getBeanRegistry().getBean(TransactionManager.class) instanceof JdbcTransactionManager jdbc) {
             migrateOwnership(jdbc);
         }
         Plugin bukkitPlugin = Bukkit.getPluginManager().getPlugin("UltiTools");

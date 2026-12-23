@@ -1,7 +1,7 @@
 # UltiBackup
 
 [![UltiTools Module](https://img.shields.io/badge/UltiTools-Module-blue)](https://github.com/UltiKits/UltiTools-Reborn)
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 **UltiBackup** 是 UltiTools-API 框架的一个插件模块，为 Minecraft 服务器提供玩家背包备份与恢复功能。支持自动备份、手动备份、GUI 管理和数据完整性校验。
 
@@ -35,7 +35,7 @@
 ## 📦 安装
 
 ### 依赖项
-- **UltiTools-API 7.1.0+** - 核心框架。本模块声明 `api-version: 710`，更早的框架会拒绝加载它
+- **UltiTools-API 7.8.0 或更高版本** - 核心框架。本模块声明 `api-version: 780`，更早的框架会拒绝加载它
 
 ### 安装步骤
 1. 确保已安装 UltiTools-API

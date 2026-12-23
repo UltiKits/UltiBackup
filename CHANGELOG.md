@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- Require UltiTools-API 7.8.0 or later (`api-version: 780`, previously 7.1.0). Upgrade the framework before replacing the module JAR; an older framework refuses to load this module. Commands, configuration, stored backups and database columns are unchanged.
+- 最低要求提高到 UltiTools-API 7.8.0（`api-version: 780`，此前为 7.1.0）。请先升级框架，再替换模块 JAR；更早的框架会拒绝加载本模块。命令、配置、已有备份和数据库列不变。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed
