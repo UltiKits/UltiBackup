@@ -5,7 +5,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.1] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. If you are upgrading from a version before 4.0.0, read the upgrade notes of the 4.0.0 release first.
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0 以前的版本升级，请先读 4.0.0 版的升级说明。
 
 ### Fixed
 

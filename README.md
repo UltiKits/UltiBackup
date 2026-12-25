@@ -254,10 +254,10 @@ complete: true
 要覆盖内置文案，请在 `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` 中写入要替换的键，再执行 `/ul reload UltiBackup`。
 升级不会自动导入 `lang/` 中的自定义内容；按[旧文案对照表](docs/migration-6x-to-7x.md)迁移键名、MiniMessage 颜色和命名参数。
 
-升级前请停服，并另存 `plugins/UltiTools/backups/`、数据库和已有的 `plugins/UltiTools/backup-server-id` 文件。从 4.0.0 换回 3.0.0 时请还原这份副本；
+升级前请停服，并另存 `plugins/UltiTools/backups/`、数据库和已有的 `plugins/UltiTools/backup-server-id` 文件。从 4.0.x 换回 3.0.0 时请还原这份副本；
 共用数据库时如果只换 JAR，3.0.0 会列出并清理其他服务器的备份。
 Before upgrading, stop the server and keep a copy of `plugins/UltiTools/backups/`, the database and, if it exists,
-`plugins/UltiTools/backup-server-id`. To go from 4.0.0 back to 3.0.0, restore that copy: on a shared database, changing only
+`plugins/UltiTools/backup-server-id`. To go from 4.0.x back to 3.0.0, restore that copy: on a shared database, changing only
 the JAR lets 3.0.0 list and remove the backups of other servers.
 
 7.x 写出的物品数据不能用 6.x 恢复；回退时请使用升级前另存的副本。
