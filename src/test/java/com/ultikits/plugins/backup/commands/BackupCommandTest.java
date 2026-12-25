@@ -161,7 +161,7 @@ class BackupCommandTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"missing", "checksum_failed", "load_failed", "restore_failed"})
+    @ValueSource(strings = {"missing", "unreadable", "checksum_failed", "load_failed", "restore_failed"})
     void restoreReportsReasonWithoutMutatingInventory(String failure) throws Exception {
         var saved = save(3);
         var currentItem = new ItemStack(Material.EMERALD, 9);
@@ -169,6 +169,9 @@ class BackupCommandTest {
         var path = saved.getBackupFile().toPath();
         if (failure.equals("missing")) {
             Files.delete(path);
+        } else if (failure.equals("unreadable")) {
+            Files.delete(path);
+            Files.createDirectory(path);
         } else if (failure.equals("checksum_failed")) {
             Files.writeString(path, "# changed\n", StandardOpenOption.APPEND);
         } else {
@@ -180,10 +183,11 @@ class BackupCommandTest {
             assertThat(backups.verifyChecksum(backups.getBackup(saved.getId()))).isTrue();
         }
         dispatch("backup restore 1");
-        assertReply(failure.equals("missing") ? "checksum_failed" : failure);
-        if (failure.equals("missing") || failure.equals("checksum_failed")) {
+        assertReply(failure.equals("missing") || failure.equals("unreadable") ? "file_unavailable" : failure);
+        if (failure.equals("checksum_failed")) {
             assertReply("checksum_hint");
         }
+        assertThat(player.nextComponentMessage()).isNull();
         assertThat(player.getInventory().getItem(0)).isEqualTo(currentItem);
     }
 
@@ -210,11 +214,32 @@ class BackupCommandTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void forceRestoreOfAnUnavailableFileOffersNoConfirmation(boolean unreadable) throws Exception {
+        var path = save(3).getBackupFile().toPath();
+        Files.delete(path);
+        if (unreadable) {
+            Files.createDirectory(path);
+        }
+        dispatch("backup restore 1 force");
+        Component reply = awaitReply();
+        assertThat(player.getOpenInventory().getTopInventory()).isNull();
+        assertThat(reply).isNotNull();
+        player.sendMessage(reply);
+        assertReply("file_unavailable");
+        assertThat(player.nextComponentMessage()).isNull();
+    }
+
+    @ParameterizedTest
     @CsvSource({"backup admin Unknown, player_not_found", "backup admin create Unknown, player_offline"})
-    void adminCommandsReportMissingTarget(String input, String reply) {
+    void adminCommandsReportMissingTarget(String input, String reply) throws Exception {
         player.addAttachment(framework, "ultibackup.admin", true);
         dispatch(input);
+        Component received = awaitReply();
+        assertThat(received).isNotNull();
+        player.sendMessage(received);
         assertReply(reply, Arg.string("player", "Unknown"));
+        assertThat(player.getOpenInventory().getTopInventory()).isNull();
     }
 
     @Test

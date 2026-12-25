@@ -2,6 +2,7 @@ package com.ultikits.plugins.backup.gui;
 
 import com.ultikits.plugins.backup.BackupTestLog;
 import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -42,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BackupMenusTest {
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupGUI browser;
+    @Autowired private BackupCommand command;
     @Autowired private BackupService backups;
     @Autowired private BackupConfig config;
     @Autowired private Messages messages;
@@ -149,15 +152,95 @@ class BackupMenusTest {
     }
 
     @Test
-    void missingFileRequiresConfirmation() throws Exception {
-        Files.delete(saved.getBackupFile().toPath());
+    void createButtonNeedsTheCreatePermission() throws Exception {
+        allowCreate(false);
+        assertThat(createByButton(ClickType.LEFT)).isEqualTo("You don't have permission to do this!");
+        assertBackups(1);
+    }
+
+    @Test
+    void createButtonHasACooldown() throws Exception {
+        allowCreate(true);
+        assertThat(createByButton(ClickType.LEFT)).isEqualTo("✔ Backup created successfully!");
+        // Another click type, because the framework already drops a second left-click within 250 ms.
+        assertThat(createByButton(ClickType.RIGHT)).startsWith("Frequent operations");
+        assertBackups(2);
+    }
+
+    @Test
+    void createCommandStartsTheCooldownOfTheButton() throws Exception {
+        allowCreate(true);
+        assertThat(createByCommand()).isEqualTo("✔ Backup created successfully!");
+        assertThat(createByButton(ClickType.LEFT)).startsWith("Frequent operations");
+        assertBackups(2);
+    }
+
+    @Test
+    void createButtonStartsTheCooldownOfTheCommand() throws Exception {
+        allowCreate(true);
+        assertThat(createByButton(ClickType.LEFT)).isEqualTo("✔ Backup created successfully!");
+        assertThat(createByCommand()).startsWith("Frequent operations");
+        assertBackups(2);
+    }
+
+    private void allowCreate(boolean allowed) {
+        var framework = Bukkit.getPluginManager().getPlugin("UltiTools");
+        owner.setLocale(Locale.ENGLISH);
+        owner.addAttachment(framework, "ultibackup.use", true);
+        owner.addAttachment(framework, "ultibackup.create", allowed);
+        command.getCooldownValidator().clearCooldowns(owner.getUniqueId());
+    }
+
+    private String createByButton(ClickType type) throws Exception {
+        click(47, type, type == ClickType.LEFT ? InventoryAction.PICKUP_ALL : InventoryAction.PICKUP_HALF);
+        time.advanceTicks(2);
+        return onlyReply();
+    }
+
+    private String createByCommand() throws Exception {
+        assertThat(owner.performCommand("backup create")).isTrue();
+        return onlyReply();
+    }
+
+    private String onlyReply() throws Exception {
+        StorageFault.awaitWrites(backups);
+        time.advanceTicks(2);
+        var reply = owner.nextComponentMessage();
+        assertThat(reply).isNotNull();
+        assertThat(owner.nextComponentMessage()).isNull();
+        return PlainTextComponentSerializer.plainText().serialize(reply);
+    }
+
+    private void assertBackups(int count) {
+        assertThat(backups.getBackups(owner.getUniqueId()).stream()
+            .filter(row -> row.getBackupTime() >= saved.getBackupTime())).hasSize(count);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unavailableFileIsReportedWithoutConfirmation(boolean unreadable) throws Exception {
+        var path = saved.getBackupFile().toPath();
+        Files.delete(path);
+        if (unreadable) {
+            Files.createDirectory(path);
+        }
         click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
         time.advanceTicks(2);
-        var assertions = new MessageAssertions(messages);
-        assertions.assertMessage(owner, messages.key("backup.message.checksum_failed"));
-        assertions.assertMessage(owner, messages.key("backup.message.checksum_hint"));
+        new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.file_unavailable"));
+        assertThat(owner.nextComponentMessage()).isNull();
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
-        assertThat(top().getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(top().getSize()).as("still the backup browser, not the confirmation").isEqualTo(54);
+    }
+
+    @Test
+    void fileRemovedWhileConfirmationIsOpenIsReportedAsUnavailable() throws Exception {
+        confirmation.open(owner, saved);
+        time.advanceTicks(2);
+        Files.delete(saved.getBackupFile().toPath());
+        click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        time.advanceTicks(2);
+        new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.file_unavailable"));
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
     }
 
     @Test

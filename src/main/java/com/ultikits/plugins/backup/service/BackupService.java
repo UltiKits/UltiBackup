@@ -26,6 +26,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
@@ -529,21 +530,31 @@ public class BackupService {
      * @return true if checksum is valid
      */
     public boolean verifyChecksum(BackupMetadata metadata) {
+        return checkFile(metadata) == FileCheck.VERIFIED;
+    }
+
+    /**
+     * Check a backup's file, telling a file that is missing or cannot be read (nothing to restore, not even by
+     * force) from one whose content does not match the stored checksum (UltiKits/UltiBackup#78).
+     */
+    public FileCheck checkFile(BackupMetadata metadata) {
         if (!owned(metadata) || metadata.getFilePath() == null) {
-            return false;
+            return FileCheck.UNAVAILABLE;
         }
-        
-        File backupFile = new File(dataDirectory, metadata.getFilePath());
-        if (!backupFile.exists()) {
-            return false;
-        }
-        
         try {
-            return BackupContent.verifyChecksum(backupFile, metadata.getChecksum());
+            String source = BackupContent.readVerified(new File(dataDirectory, metadata.getFilePath()),
+                metadata.getChecksum());
+            return source == null ? FileCheck.CHECKSUM_FAILED : FileCheck.VERIFIED;
         } catch (IOException e) {
-            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.verify_failed",
+            logUnreadable(metadata, e);
+            return FileCheck.UNAVAILABLE;
+        }
+    }
+
+    private void logUnreadable(BackupMetadata metadata, IOException failure) {
+        if (!(failure instanceof NoSuchFileException)) {
+            plugin.getLogger().warn(failure, ConsoleText.render(messages, "backup.log.verify_failed",
                 Arg.string("id", String.valueOf(metadata.getId()))));
-            return false;
         }
     }
     
@@ -591,7 +602,7 @@ public class BackupService {
         
         String path = metadata.getFilePath();
         if (path == null) {
-            return RestoreResult.CHECKSUM_FAILED;
+            return RestoreResult.FILE_UNAVAILABLE;
         }
         File file = new File(dataDirectory, path);
         String source;
@@ -601,9 +612,8 @@ public class BackupService {
                 return RestoreResult.CHECKSUM_FAILED;
             }
         } catch (IOException e) {
-            plugin.getLogger().warn(e, ConsoleText.render(messages, "backup.log.verify_failed",
-                Arg.string("id", String.valueOf(metadata.getId()))));
-            return RestoreResult.CHECKSUM_FAILED;
+            logUnreadable(metadata, e);
+            return RestoreResult.FILE_UNAVAILABLE;
         }
         try {
             return applyBackup(player, metadata, BackupContent.parse(file, source));
@@ -639,7 +649,8 @@ public class BackupService {
         }
         var loaded = loadBackup(metadata, checkChecksum ? metadata.getChecksum() : null);
         if (loaded == null) {
-            return new ForcedRestore(RestoreResult.LOAD_FAILED, false);
+            return new ForcedRestore(checkFile(metadata) == FileCheck.UNAVAILABLE
+                ? RestoreResult.FILE_UNAVAILABLE : RestoreResult.LOAD_FAILED, false);
         }
         return new ForcedRestore(applyBackup(player, metadata, loaded.content()), loaded.checksumVerified());
     }
@@ -828,6 +839,9 @@ public class BackupService {
         return backupsDirectory;
     }
     
+    /** What {@link #checkFile} found. */
+    public enum FileCheck { VERIFIED, CHECKSUM_FAILED, UNAVAILABLE }
+
     /**
      * Restore result enum.
      */
@@ -836,6 +850,8 @@ public class BackupService {
         SUCCESS,
         /** Backup not found */
         NOT_FOUND,
+        /** The backup file is missing or cannot be read, so a forced restore cannot work either */
+        FILE_UNAVAILABLE,
         /** Checksum verification failed */
         CHECKSUM_FAILED,
         /** Failed to load backup content */

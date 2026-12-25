@@ -5,8 +5,10 @@ import com.ultikits.plugins.backup.gui.BackupGUI;
 import com.ultikits.plugins.backup.gui.ForceRestoreConfirmPage;
 import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandContext;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.command.*;
+import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
@@ -46,6 +48,9 @@ public class BackupCommand extends BaseCommandExecutor {
 
     @Autowired
     private ForceRestoreConfirmPage confirmation;
+
+    @Autowired
+    private Scheduler scheduler;
     
     /**
      * Open backup GUI (default command).
@@ -100,6 +105,27 @@ public class BackupCommand extends BaseCommandExecutor {
                 send(player, "backup.message.create_failed");
             }
         });
+    }
+    
+    /**
+     * Ask, for the backup menu's create button, whether the player may create a backup of their own
+     * now, and start the cooldown if so. The permission and the cooldown are those of
+     * {@code /backup create} (UltiKits/UltiBackup#76). A refused player is told why.
+     */
+    public boolean claimCreate(Player player) {
+        if (!player.hasPermission("ultibackup.create")) {
+            send(player, "backup.message.no_permission");
+            return false;
+        }
+        var context = CommandContext.builder().sender(player).executor(this)
+            .matchedMethod(getMappings().get("create")).build();
+        var cooldown = getCooldownValidator().validate(context);
+        if (!cooldown.isValid()) {
+            messages.send(player, cooldown.getErrorText());
+            return false;
+        }
+        getCooldownValidator().applyCooldown(context);
+        return true;
     }
     
     /**
@@ -165,7 +191,26 @@ public class BackupCommand extends BaseCommandExecutor {
             return;
         }
         
-        OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+        OfflinePlayer known = Bukkit.getPlayerExact(targetName);
+        if (known == null) {
+            known = Bukkit.getOfflinePlayerIfCached(targetName);
+            // The cache ignores case, but in offline mode each spelling is a different player.
+            if (known != null && !targetName.equals(known.getName())) {
+                known = null;
+            }
+        }
+        if (known != null) {
+            openAdminBrowser(sender, known, targetName);
+            return;
+        }
+        // Looking up an uncached name can wait for the network (UltiKits/UltiBackup#77).
+        scheduler.async().run(() -> {
+            OfflinePlayer found = Bukkit.getOfflinePlayer(targetName);
+            scheduler.entity(sender).run(() -> openAdminBrowser(sender, found, targetName));
+        });
+    }
+
+    private void openAdminBrowser(Player sender, OfflinePlayer target, String targetName) {
         if (!target.hasPlayedBefore() && !target.isOnline()) {
             send(sender, "backup.message.player_not_found", Arg.string("player", targetName));
             return;
@@ -236,6 +281,10 @@ public class BackupCommand extends BaseCommandExecutor {
             case CHECKSUM_FAILED:
                 send(sender, "backup.message.checksum_failed");
                 send(sender, "backup.message.checksum_hint");
+                break;
+                
+            case FILE_UNAVAILABLE:
+                send(sender, "backup.message.file_unavailable");
                 break;
                 
             case NOT_FOUND:

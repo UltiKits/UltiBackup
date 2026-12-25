@@ -5,6 +5,7 @@ import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
+import com.ultikits.plugins.backup.service.BackupService.FileCheck;
 import com.ultikits.plugins.backup.service.BackupService.RestoreResult;
 import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -128,7 +129,7 @@ class ForceRestoreConfirmPageTest {
 
     @ParameterizedTest
     @CsvSource({"LOAD_FAILED,load_failed", "RESTORE_FAILED,restore_failed", "NOT_FOUND,restore_failed",
-        "CHECKSUM_FAILED,restore_failed"})
+        "CHECKSUM_FAILED,restore_failed", "FILE_UNAVAILABLE,file_unavailable"})
     void failureSendsItsMessageAndDoesNotReportSuccess(RestoreResult result, String suffix) {
         fixture.result = result;
         try (var log = new BackupTestLog()) {
@@ -193,7 +194,7 @@ class ForceRestoreConfirmPageTest {
             viewer.disconnect();
             server.addPlayer(rejoined);
         } finally {
-            fixture.checkResult.complete(true);
+            fixture.checkResult.complete(FileCheck.VERIFIED);
         }
         for (int i = 0; i < 500 && !server.getScheduler().getActiveWorkers().isEmpty(); i++) {
             Thread.sleep(10);
@@ -295,14 +296,14 @@ class ForceRestoreConfirmPageTest {
 
     private static final class TestStorage extends BackupService {
         private final CompletableFuture<BackupMetadata> checkStarted = new CompletableFuture<>();
-        private final CompletableFuture<Boolean> checkResult = new CompletableFuture<>();
+        private final CompletableFuture<FileCheck> checkResult = new CompletableFuture<>();
         private RestoreResult result;
         private Player restoredTo;
         private BackupMetadata restored;
         private BackupConfig config;
 
         @Override
-        public boolean verifyChecksum(BackupMetadata metadata) {
+        public FileCheck checkFile(BackupMetadata metadata) {
             checkStarted.complete(metadata);
             return checkResult.join();
         }
