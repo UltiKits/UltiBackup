@@ -13,6 +13,7 @@ import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -22,11 +23,14 @@ import org.bukkit.inventory.PlayerInventory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.OfflinePlayerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -118,6 +122,88 @@ class BackupCommandThreadingTest {
                 sender.disconnect();
             }
             player.disconnect();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void adminLooksUpOnlyUncachedNamesAndDoesSoOffTheMainThread(Cache cache, ServerMock server) throws Exception {
+        var target = new ObservedOfflinePlayer("AwayPlayer", cache);
+        server.getPlayerList().clearOfflinePlayers();
+        server.getPlayerList().addOfflinePlayer(target);
+        var sender = new ObservedPlayer(server, "LookupAdmin");
+        server.addPlayer(sender);
+        sender.setLocale(Locale.ENGLISH);
+        var framework = Bukkit.getPluginManager().getPlugin("UltiTools");
+        sender.addAttachment(framework, "ultibackup.use", true);
+        sender.addAttachment(framework, "ultibackup.admin", true);
+        while (sender.nextComponentMessage() != null) {
+            continue;
+        }
+        try {
+            assertThat(server.dispatchCommand(sender, "backup admin AwayPlayer")).isTrue();
+            var time = new TestTime(server);
+            for (int tick = 0; tick < 400 && sender.getOpenInventory().getTopInventory() == null; tick++) {
+                time.advanceTicks(1);
+                Thread.sleep(10);
+            }
+            assertThat(sender.getOpenInventory().getTopInventory()).isNotNull();
+            assertThat(PlainTextComponentSerializer.plainText().serialize(sender.getOpenInventory().title()))
+                .isEqualTo("Inventory Backup - AwayPlayer");
+            if (cache == Cache.HIT) {
+                assertThat(target.lookups).isEmpty();
+            } else {
+                assertThat(target.lookups).isNotEmpty().containsOnly(false);
+            }
+            assertThat(target.historyReads).isNotEmpty().containsOnly(true);
+            assertThat(sender.nextComponentMessage()).isNull();
+        } finally {
+            sender.disconnect();
+        }
+    }
+
+    private enum Cache {
+        HIT, MISS,
+        /** The cache ignores case, but in offline mode each spelling is a different player. */
+        OTHER_SPELLING
+    }
+
+    private static final class ObservedOfflinePlayer extends OfflinePlayerMock {
+        /** Threads on which Bukkit.getOfflinePlayer(name), the call that can wait for the network, ran. */
+        private final List<Boolean> lookups = new CopyOnWriteArrayList<>();
+        private final List<Boolean> historyReads = new CopyOnWriteArrayList<>();
+        private final Cache cache;
+
+        private ObservedOfflinePlayer(String name, Cache cache) {
+            super(name);
+            this.cache = cache;
+        }
+
+        @Override
+        public String getName() {
+            if (cache == null) {
+                return super.getName();
+            }
+            if (calledFrom("getOfflinePlayer")) {
+                lookups.add(Bukkit.isPrimaryThread());
+                return super.getName();
+            }
+            return switch (cache) {
+                case HIT -> super.getName();
+                case MISS -> "";
+                case OTHER_SPELLING -> calledFrom("getOfflinePlayerIfCached") ? super.getName() : "awayplayer";
+            };
+        }
+
+        private static boolean calledFrom(String method) {
+            return StackWalker.getInstance().walk(frames ->
+                frames.anyMatch(frame -> frame.getMethodName().equals(method)));
+        }
+
+        @Override
+        public boolean hasPlayedBefore() {
+            historyReads.add(Bukkit.isPrimaryThread());
+            return true;
         }
     }
 

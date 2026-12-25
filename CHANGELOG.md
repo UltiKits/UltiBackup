@@ -5,6 +5,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- The create button in the backup menu now needs `ultibackup.create` and has a 30 second cooldown when you back up yourself, the same as `/backup create`. The button and the command share one cooldown (#76).
+- `/backup admin <player>` no longer pauses the server while it looks up a name the server has not cached; the backups open once the lookup finishes (#77).
+- When a backup's file is missing or cannot be read, the restore command, the menu and `/backup restore <number> force` now say so and no longer offer a force restore that cannot work. A file that fails its checksum still offers it (#78).
+- 在备份菜单中为自己创建备份时，创建按钮现在与 `/backup create` 一样需要 `ultibackup.create` 权限，并有 30 秒冷却。按钮和命令共用同一份冷却（#76）。
+- `/backup admin <玩家>` 查询服务器未缓存的名字时不再卡住服务器，查到后再打开备份列表（#77）。
+- 备份文件不存在或无法读取时，恢复命令、菜单和 `/backup restore <编号> force` 现在会直接说明，不再提供必然失败的强制恢复。校验失败的文件仍可强制恢复（#78）。
+
 ## [4.0.0] - 2026-12-24
 
 ### Upgrade notes

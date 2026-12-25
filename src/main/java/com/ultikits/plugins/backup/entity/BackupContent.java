@@ -215,13 +215,11 @@ public class BackupContent {
         return checksum;
     }
     
-    /** Return the checked YAML text, or null if the file or a matching checksum is absent. */
+    /** Return the checked YAML text, or null if the checksum is absent or does not match. */
     public static String readVerified(File file, String expectedChecksum) throws IOException {
-        if (expectedChecksum == null || !file.exists()) {
-            return null;
-        }
         String source = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        return verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum) ? source : null;
+        return expectedChecksum != null
+            && verifyChecksum(new BufferedReader(new StringReader(source)), expectedChecksum) ? source : null;
     }
 
     /**

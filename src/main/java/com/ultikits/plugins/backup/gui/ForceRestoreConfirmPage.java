@@ -2,6 +2,7 @@ package com.ultikits.plugins.backup.gui;
 
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
+import com.ultikits.plugins.backup.service.BackupService.FileCheck;
 import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -34,10 +35,15 @@ public class ForceRestoreConfirmPage {
 
     public void openForCommand(Player viewer, BackupMetadata row) {
         scheduler.async().run(() -> {
-            boolean verified = backupService.verifyChecksum(row);
+            FileCheck check = backupService.checkFile(row);
             scheduler.global().run(() -> {
-                if (Bukkit.getPlayer(viewer.getUniqueId()) == viewer) {
-                    open(viewer, row, verified);
+                if (Bukkit.getPlayer(viewer.getUniqueId()) != viewer) {
+                    return;
+                }
+                if (check == FileCheck.UNAVAILABLE) {
+                    send(viewer, "backup.message.file_unavailable");
+                } else {
+                    open(viewer, row, check == FileCheck.VERIFIED);
                 }
             });
         });
@@ -110,6 +116,7 @@ public class ForceRestoreConfirmPage {
                     ? ConsoleText.render(messages, "backup.log.force_restored_verified", details)
                     : ConsoleText.render(messages, "backup.log.force_restored", details));
             }
+            case FILE_UNAVAILABLE -> send(viewer, "backup.message.file_unavailable");
             case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
             default -> send(viewer, "backup.message.restore_failed");
         }

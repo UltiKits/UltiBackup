@@ -211,9 +211,9 @@ class BackupServiceTest {
         var player = player("Owner", true);
         var withoutPath = BackupMetadata.builder().serverId(localServerId()).build();
         assertThat(service.restoreBackup(player, null)).isEqualTo(NOT_FOUND);
-        assertThat(service.restoreBackup(player, withoutPath)).isEqualTo(CHECKSUM_FAILED);
+        assertThat(service.restoreBackup(player, withoutPath)).isEqualTo(FILE_UNAVAILABLE);
         assertThat(service.forceRestore(player, null)).isEqualTo(NOT_FOUND);
-        assertThat(service.forceRestore(player, withoutPath)).isEqualTo(LOAD_FAILED);
+        assertThat(service.forceRestore(player, withoutPath)).isEqualTo(FILE_UNAVAILABLE);
         for (BackupMetadata row : Arrays.asList(null, withoutPath)) {
             assertThat(service.verifyChecksum(row)).isFalse();
             assertThat(service.loadBackupContent(row)).isNull();
@@ -223,12 +223,17 @@ class BackupServiceTest {
     }
 
     @Test
-    void missingFileAndUnavailablePathCannotBeRestored() {
-        var missing = row(player("Owner", true), 123L);
+    void missingFileAndUnavailablePathCannotBeRestored() throws Exception {
+        var owner = player("Owner", true);
+        var missing = row(owner, 123L);
         missing.setChecksum("missing");
         assertThat(missing.getBackupFile()).doesNotExist();
         assertThat(service.verifyChecksum(missing)).isFalse();
         assertThat(service.loadBackupContent(missing)).isNull();
+        missing.setServerId(localServerId());
+        assertThat(service.checkFile(missing)).isEqualTo(BackupService.FileCheck.UNAVAILABLE);
+        assertThat(service.restoreBackup(owner, missing)).isEqualTo(FILE_UNAVAILABLE);
+        assertThat(service.forceRestore(owner, missing)).isEqualTo(FILE_UNAVAILABLE);
 
         var inaccessible = new BackupMetadata() {
             @Override
@@ -565,7 +570,7 @@ class BackupServiceTest {
     @Test
     void resultNamesRemainStable() {
         assertThat(BackupService.RestoreResult.values()).containsExactlyInAnyOrder(SUCCESS, NOT_FOUND,
-            CHECKSUM_FAILED, LOAD_FAILED, RESTORE_FAILED);
+            FILE_UNAVAILABLE, CHECKSUM_FAILED, LOAD_FAILED, RESTORE_FAILED);
         for (var result : BackupService.RestoreResult.values()) {
             assertThat(BackupService.RestoreResult.valueOf(result.name())).isSameAs(result);
         }

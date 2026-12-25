@@ -1,6 +1,7 @@
 package com.ultikits.plugins.backup.gui;
 
 import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
@@ -42,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BackupGUITest {
     @Autowired private BackupService storage;
     @Autowired private BackupGUI browser;
+    @Autowired private BackupCommand command;
     @Autowired private Messages messages;
     private TestStorage fixture;
     private ServerMock server;
@@ -67,6 +69,8 @@ class BackupGUITest {
         fixture.restored = null;
         server = mockServer;
         viewer = server.addPlayer("Viewer");
+        viewer.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.create", true);
+        command.getCooldownValidator().clearCooldowns(viewer.getUniqueId());
         time = new TestTime(server);
         while (viewer.nextComponentMessage() != null) {
             continue;
@@ -164,7 +168,11 @@ class BackupGUITest {
 
     @Test
     void repeatedLeftClickIsSuppressedButRightClickStillDispatches() {
-        open(List.of());
+        // An administrator's create button for another player has no cooldown of its own.
+        viewer.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.admin", true);
+        var target = server.addPlayer("ClickTarget");
+        session = browser.open(viewer, target.getUniqueId(), target.getName());
+        time.advanceTicks(1);
         fireClick(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
         fireClick(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
         time.advanceTicks(2);

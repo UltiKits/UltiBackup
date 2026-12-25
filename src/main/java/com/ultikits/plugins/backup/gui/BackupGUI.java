@@ -1,5 +1,6 @@
 package com.ultikits.plugins.backup.gui;
 
+import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -28,6 +29,7 @@ public class BackupGUI {
     private static final int ITEMS_PER_PAGE = 45;
 
     @Autowired private BackupService backupService;
+    @Autowired private BackupCommand command;
     @Autowired private BackupPreviewGUI preview;
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private UiService ui;
@@ -119,13 +121,14 @@ public class BackupGUI {
 
         private void create(GridClick click) {
             Player viewer = click.viewer();
-            if (!viewer.hasPermission("ultibackup.admin") && !viewer.getUniqueId().equals(targetUuid)) {
+            boolean self = viewer.getUniqueId().equals(targetUuid);
+            if (!self && !viewer.hasPermission("ultibackup.admin")) {
                 return;
             }
             Player target = Bukkit.getPlayer(targetUuid);
             if (target == null) {
                 send(viewer, "backup.message.player_offline", Arg.string("player", targetName));
-            } else {
+            } else if (!self || command.claimCreate(viewer)) {
                 GridSession session = click.session();
                 backupService.createBackupAsync(target, "MANUAL", result -> {
                     if (!viewer.isOnline()) {
@@ -183,6 +186,7 @@ public class BackupGUI {
                     send(viewer, "backup.message.checksum_hint");
                     confirmation.open(viewer, row);
                 }
+                case FILE_UNAVAILABLE -> send(viewer, "backup.message.file_unavailable");
                 case NOT_FOUND -> send(viewer, "backup.message.not_found");
                 case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
                 case RESTORE_FAILED -> send(viewer, "backup.message.restore_failed");

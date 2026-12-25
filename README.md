@@ -126,7 +126,7 @@ backup_exp: true               # 是否备份经验值
 | 权限 | 描述 | 默认 |
 |------|------|------|
 | `ultibackup.use` | 使用备份功能 | op |
-| `ultibackup.create` | 创建手动备份 | op |
+| `ultibackup.create` | 创建手动备份（命令和菜单按钮，共用 30 秒冷却） | op |
 | `ultibackup.delete` | 删除备份 | op |
 | `ultibackup.auto` | 享受自动备份 | op |
 
@@ -212,7 +212,7 @@ complete: true
 `expLevel`/`expProgress` are written only when `backup_exp` was on for that backup; `format` is always the first key and `complete` always the last, so a file with `format` that does not end with `complete` is refused as incomplete. A file without `format` was written by an earlier version and still loads. /
 仅当备份时开启了 `backup_exp` 才写入 `expLevel`/`expProgress`；`format` 始终是第一个键，`complete` 始终是最后一个键，因此带有 `format` 却不以 `complete` 结尾的文件会被视为不完整而拒绝。不带 `format` 的文件由早期版本写入，仍可加载。
 
-普通恢复命令和备份菜单都会在恢复前验证校验和。校验和不匹配时，普通命令会停止恢复并发出警告，建议使用强制恢复。要强制恢复，请另行执行 `/backup restore <编号> force`。如果是在备份菜单中恢复，校验和不匹配时会打开确认窗口。强制恢复命令也会打开该窗口。确认强制恢复时，系统会校验实际读取的备份内容。校验和不匹配不会阻止强制恢复。恢复成功后，聊天消息和审计日志都会显示校验结果。
+普通恢复命令和备份菜单都会在恢复前验证校验和。校验和不匹配时，普通命令会停止恢复并发出警告，建议使用强制恢复。要强制恢复，请另行执行 `/backup restore <编号> force`。如果是在备份菜单中恢复，校验和不匹配时会打开确认窗口。强制恢复命令也会打开该窗口。确认强制恢复时，系统会校验实际读取的备份内容。校验和不匹配不会阻止强制恢复。恢复成功后，聊天消息和审计日志都会显示校验结果。备份文件不存在或无法读取时，只会提示原因，不提供强制恢复。
 
 ## 🖼️ GUI 预览
 
@@ -298,6 +298,9 @@ the JAR lets 3.0.0 list and remove the backups of other servers.
 
 **Q: 为什么恢复时提示校验失败？**
 > 备份文件被手动修改或损坏。如果确认内容无误，可以使用 `force` 参数强制恢复。
+
+**Q: 为什么恢复时提示备份文件不存在或无法读取？**
+> `backups/` 目录下对应的文件被删除、移动或无法读取，强制恢复也无法使用。放回原文件或修复读取权限后再试。
 
 **Q: 如何增加每个玩家的备份上限？**
 > 修改配置文件中的 `max_backups_per_player` 值。

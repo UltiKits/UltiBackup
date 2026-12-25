@@ -1,6 +1,7 @@
 package com.ultikits.plugins.backup.listener;
 
 import com.ultikits.plugins.backup.UltiBackup;
+import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupContent;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
@@ -54,6 +55,7 @@ class BackupListenerTest {
     @Autowired private BackupService backups;
     @Autowired private BackupConfig config;
     @Autowired private BackupGUI browser;
+    @Autowired private BackupCommand command;
     @Autowired private Messages messages;
     private PlayerMock viewer;
     private PlayerMock target;
@@ -66,6 +68,8 @@ class BackupListenerTest {
         target = server.addPlayer("OtherOwner");
         framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         time = new TestTime(server);
+        viewer.addAttachment(framework, "ultibackup.create", true);
+        command.getCooldownValidator().clearCooldowns(viewer.getUniqueId());
         viewer.addAttachment(framework, "ultibackup.admin", false);
         viewer.addAttachment(framework, "ultibackup.delete", false);
         for (var player : new PlayerMock[]{viewer, target}) {
