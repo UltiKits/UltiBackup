@@ -100,7 +100,7 @@ public class BackupPreviewGUI {
                 content.isExperienceCaptured()
                     ? message("backup.preview.info_level", Arg.number("level", content.getExpLevel()))
                     : message("backup.preview.info_level_not_saved"),
-                message("backup.preview.info_world", Arg.string("world", row.getWorldName()))))
+                message("backup.preview.info_world", Arg.text("world", BackupGUI.worldOf(messages, row)))))
             .build()));
         grid.set(5, 8, ItemSpec.builder(Material.RED_STAINED_GLASS_PANE)
             .name(message("backup.preview.close")).build(), click -> click.session().close());

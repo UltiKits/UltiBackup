@@ -241,6 +241,7 @@ class BackupListenerTest {
     @ParameterizedTest
     @ValueSource(strings = {"load_failed", "restore_failed"})
     void restoreErrorsKeepBrowserOpenAndDoNotMutateTarget(String reply) throws Exception {
+        viewer.addAttachment(framework, "ultibackup.admin", true);
         var row = save();
         String body = reply.equals("load_failed") ? "not_a_backup: true\n"
             : "inventory: 'items: broken'\nexpLevel: 4\nexpProgress: 0.25\n";

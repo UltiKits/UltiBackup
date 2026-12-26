@@ -3,6 +3,7 @@ package com.ultikits.plugins.backup.gui;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.plugins.backup.service.BackupService.FileCheck;
+import com.ultikits.plugins.backup.service.BackupService.RestoreAccess;
 import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -21,6 +22,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,7 +35,11 @@ public class ForceRestoreConfirmPage {
     @Autowired private Messages messages;
     @Autowired private Scheduler scheduler;
 
-    public void openForCommand(Player viewer, BackupMetadata row) {
+    /** Check the file in the background, then ask for confirmation. */
+    public void checkAndOpen(Player viewer, BackupMetadata row) {
+        if (allowedTarget(viewer, row) == null) {
+            return;
+        }
         scheduler.async().run(() -> {
             FileCheck check = backupService.checkFile(row);
             scheduler.global().run(() -> {
@@ -55,24 +61,31 @@ public class ForceRestoreConfirmPage {
     }
 
     GridSession open(Player viewer, BackupMetadata row, boolean verified) {
-        Player target = Bukkit.getPlayer(UUID.fromString(row.getPlayerUuid()));
+        Player target = allowedTarget(viewer, row);
         if (target == null) {
-            send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
             return null;
         }
+        String world = target.getWorld().getName();
+        boolean otherWorld = !world.equals(row.getWorldName());
         AtomicBoolean answered = new AtomicBoolean();
-        Grid.Builder grid = Grid.builder(message("backup.confirm.title"), 3);
+        Grid.Builder grid = Grid.builder(otherWorld
+            ? message("backup.confirm.title_other_world", Arg.string("world", world))
+            : message("backup.confirm.title"), 3);
         Text time = message("backup.confirm.backup_time", Arg.string("time", row.getFormattedTime()));
         Text player = message("backup.confirm.backup_player", Arg.string("player", row.getPlayerName()));
         Text info = message("backup.confirm.backup_info");
-        ItemSpec details = verified
-            ? ItemSpec.builder(Material.PAPER).name(info).lore(List.of(time, player)).build()
-            : ItemSpec.builder(Material.BARRIER)
-                .name(message("backup.confirm.warning_title"))
-                .lore(List.of(Text.plain(""), message("backup.confirm.warning_line1"),
-                    message("backup.confirm.warning_line2"), Text.plain(""), info, time, player,
-                    Text.plain(""), message("backup.confirm.risk_warning")))
-                .build();
+        List<Text> lore = new ArrayList<>(List.of(time, player));
+        if (otherWorld) {
+            lore.add(message("backup.confirm.world_from", Arg.text("world", BackupGUI.worldOf(messages, row))));
+            lore.add(message("backup.confirm.world_to", Arg.string("world", world)));
+        }
+        if (!verified) {
+            lore.addAll(0, List.of(Text.plain(""), message("backup.confirm.warning_line1"),
+                message("backup.confirm.warning_line2"), Text.plain(""), info));
+            lore.addAll(List.of(Text.plain(""), message("backup.confirm.risk_warning")));
+        }
+        ItemSpec details = ItemSpec.builder(verified ? Material.PAPER : Material.BARRIER)
+            .name(verified ? info : message("backup.confirm.warning_title")).lore(lore).build();
         grid.set(GridSlot.of(0, 4), GridItem.of(details));
         grid.set(2, 3, ItemSpec.builder(Material.RED_STAINED_GLASS_PANE)
             .name(message("backup.confirm.button_cancel")).build(), click -> {
@@ -82,23 +95,57 @@ public class ForceRestoreConfirmPage {
                 }
             });
         grid.set(2, 5, ItemSpec.builder(Material.GREEN_STAINED_GLASS_PANE)
-            .name(message("backup.confirm.button_confirm")).build(), click -> {
+            .name(otherWorld ? message("backup.confirm.button_confirm_other_world", Arg.string("world", world))
+                : message("backup.confirm.button_confirm")).build(), click -> {
                 if (answered.compareAndSet(false, true)) {
-                    restore(click.viewer(), target, row);
+                    restore(click.viewer(), target, row, world);
                     click.session().close();
                 }
             });
         return ui.show(viewer, grid.build());
     }
 
-    private void restore(Player viewer, Player target, BackupMetadata row) {
-        // The target may have left (or left and rejoined) while the page was open; a restore
-        // applied to the stale Player object would be lost, so only the same live connection counts.
-        if (Bukkit.getPlayer(target.getUniqueId()) != target) {
-            send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
+    private Player allowedTarget(Player viewer, BackupMetadata row) {
+        Player target = Bukkit.getPlayer(UUID.fromString(row.getPlayerUuid()));
+        if (target == null) {
+            answer(viewer, null, row, RestoreAccess.TARGET_OFFLINE);
+            return null;
+        }
+        RestoreAccess access = backupService.checkRestore(viewer, target, row, target.getWorld().getName());
+        if (access != RestoreAccess.ALLOWED) {
+            answer(viewer, target, row, access);
+            return null;
+        }
+        return target;
+    }
+
+    /** Answer a restore that did not go ahead: ask for the confirmation it needs, or say why not. */
+    public void answer(Player viewer, Player target, BackupMetadata row, RestoreAccess access) {
+        switch (access) {
+            case CONFIRM_WORLD -> checkAndOpen(viewer, row);
+            case OTHER_WORLD -> {
+                if (row.getWorldName() == null || row.getWorldName().isBlank()) {
+                    send(viewer, "backup.message.restore_unknown_world");
+                } else {
+                    send(viewer, "backup.message.restore_other_world", Arg.string("world", row.getWorldName()));
+                }
+            }
+            case WORLD_CHANGED -> send(viewer, "backup.message.restore_world_changed",
+                Arg.string("player", target.getName()));
+            case NO_PERMISSION -> send(viewer, "backup.message.restore_no_permission", Arg.string("permission",
+                viewer.equals(target) ? "ultibackup.restore" : "ultibackup.admin"));
+            case TARGET_OFFLINE -> send(viewer, "backup.message.player_offline",
+                Arg.string("player", row.getPlayerName()));
+            case ALLOWED -> { }
+        }
+    }
+
+    private void restore(Player viewer, Player target, BackupMetadata row, String world) {
+        var restore = backupService.restoreBackup(viewer, target, row, world, true);
+        if (restore.access() != RestoreAccess.ALLOWED) {
+            answer(viewer, target, row, restore.access());
             return;
         }
-        var restore = backupService.forceRestoreWithChecksum(target, row);
         switch (restore.result()) {
             case SUCCESS -> {
                 if (restore.checksumVerified()) {

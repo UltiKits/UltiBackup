@@ -74,6 +74,7 @@ class ForceRestoreConfirmPageTest {
         server = mockServer;
         time = new TestTime(server);
         viewer = player("Admin");
+        viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.admin", true);
         target = player("Target");
         row = rowFor(target);
         drain(viewer);
@@ -187,7 +188,7 @@ class ForceRestoreConfirmPageTest {
     void reconnectDuringChecksumDiscardsThePrompt() throws Exception {
         var pending = rowFor(viewer);
         var rejoined = new PlayerMock(server, viewer.getName(), viewer.getUniqueId());
-        confirmation.openForCommand(viewer, pending);
+        confirmation.checkAndOpen(viewer, pending);
         try {
             time.advanceTicks(1);
             assertThat(fixture.checkStarted.get(5, TimeUnit.SECONDS)).isSameAs(pending);
@@ -266,7 +267,8 @@ class ForceRestoreConfirmPageTest {
 
     private BackupMetadata rowFor(Player player) {
         var metadata = BackupMetadata.builder().playerName(player.getName())
-            .playerUuid(player.getUniqueId().toString()).backupTime(1700000000000L).build();
+            .playerUuid(player.getUniqueId().toString()).backupTime(1700000000000L)
+            .worldName(player.getWorld().getName()).build();
         metadata.setId("force-restore-id");
         return metadata;
     }

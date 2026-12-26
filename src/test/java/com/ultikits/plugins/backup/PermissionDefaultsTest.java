@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PermissionDefaultsTest {
     @ParameterizedTest
-    @ValueSource(strings = {"use", "create", "delete", "auto"})
+    @ValueSource(strings = {"use", "create", "restore", "delete", "auto"})
     void readmeMatchesBukkitDefault(String action) throws IOException {
         String node = "ultibackup." + action;
         assertThat(Permission.DEFAULT_PERMISSION).isEqualTo(PermissionDefault.OP);

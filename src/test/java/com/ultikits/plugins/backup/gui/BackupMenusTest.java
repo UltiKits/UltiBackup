@@ -55,6 +55,7 @@ class BackupMenusTest {
     @BeforeEach
     void openBrowser(ServerMock server) {
         owner = server.addPlayer("Owner");
+        owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.restore", true);
         time = new TestTime(server);
         owner.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
         owner.getInventory().setHelmet(new ItemStack(Material.IRON_HELMET));
