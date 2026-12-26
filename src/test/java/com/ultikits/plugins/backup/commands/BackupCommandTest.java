@@ -263,6 +263,7 @@ class BackupCommandTest {
         online.add(added);
         added.setLocale(Locale.ENGLISH);
         added.addAttachment(framework, "ultibackup.use", true);
+        added.addAttachment(framework, "ultibackup.restore", true);
         while (added.nextComponentMessage() != null) {
             continue;
         }

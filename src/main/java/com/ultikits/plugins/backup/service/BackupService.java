@@ -18,6 +18,7 @@ import com.ultikits.ultitools.text.Messages;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 
 import com.ultikits.ultitools.annotations.PreDestroy;
@@ -588,8 +589,58 @@ public class BackupService {
         }
     }
     
+    /** Whether {@code operator} may restore backups: their own with ultibackup.restore, anyone's with ultibackup.admin. */
+    public boolean mayRestore(Permissible operator, boolean own) {
+        return operator.hasPermission("ultibackup.admin") || own && operator.hasPermission("ultibackup.restore");
+    }
+
     /**
-     * Restore a backup to a player (with checksum verification).
+     * The check behind every way this module restores a backup. It runs before a confirmation opens, and again
+     * in {@link #restoreBackup(Player, Player, BackupMetadata, String, boolean)} when the player is about to change.
+     *
+     * @param confirmedWorld the target's world the operator was shown and agreed to, or null if none was shown
+     */
+    public RestoreAccess checkRestore(Player operator, Player target, BackupMetadata metadata, String confirmedWorld) {
+        // A restore to a connection that has ended would be lost, so only the same live connection counts.
+        if (Bukkit.getPlayer(target.getUniqueId()) != target) {
+            return RestoreAccess.TARGET_OFFLINE;
+        }
+        if (!mayRestore(operator, operator.getUniqueId().equals(target.getUniqueId()))) {
+            return RestoreAccess.NO_PERMISSION;
+        }
+        String world = target.getWorld().getName();
+        if (confirmedWorld != null && !confirmedWorld.equals(world)) {
+            return RestoreAccess.WORLD_CHANGED;
+        }
+        if (world.equals(metadata.getWorldName())) {
+            return RestoreAccess.ALLOWED;
+        }
+        if (!operator.hasPermission("ultibackup.admin")) {
+            return RestoreAccess.OTHER_WORLD;
+        }
+        return confirmedWorld == null ? RestoreAccess.CONFIRM_WORLD : RestoreAccess.ALLOWED;
+    }
+
+    /** Restore for {@code operator} if {@link #checkRestore} allows it now; {@code force} accepts a failed checksum. */
+    public CheckedRestore restoreBackup(Player operator, Player target, BackupMetadata metadata,
+                                        String confirmedWorld, boolean force) {
+        RestoreAccess access = checkRestore(operator, target, metadata, confirmedWorld);
+        if (access != RestoreAccess.ALLOWED) {
+            return new CheckedRestore(access, null, false);
+        }
+        if (!force) {
+            RestoreResult result = restoreBackup(target, metadata);
+            return new CheckedRestore(access, result, result == RestoreResult.SUCCESS);
+        }
+        ForcedRestore forced = forceRestoreWithChecksum(target, metadata);
+        return new CheckedRestore(access, forced.result(), forced.checksumVerified());
+    }
+
+    /** The outcome of a checked restore; {@code result} is null unless {@code access} is ALLOWED. */
+    public record CheckedRestore(RestoreAccess access, RestoreResult result, boolean checksumVerified) {}
+
+    /**
+     * Restore a backup to a player (with checksum verification). The caller checks who asks, and in which world.
      *
      * @param player the player
      * @param metadata the backup metadata
@@ -839,6 +890,16 @@ public class BackupService {
         return backupsDirectory;
     }
     
+    /** What {@link #checkRestore} found. */
+    public enum RestoreAccess {
+        ALLOWED,
+        /** The backup is from another world, or records none: an administrator may confirm, others may not restore */
+        CONFIRM_WORLD, OTHER_WORLD,
+        /** The target is no longer in the world the operator confirmed */
+        WORLD_CHANGED,
+        NO_PERMISSION, TARGET_OFFLINE
+    }
+
     /** What {@link #checkFile} found. */
     public enum FileCheck { VERIFIED, CHECKSUM_FAILED, UNAVAILABLE }
 

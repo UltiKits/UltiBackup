@@ -70,6 +70,7 @@ class BackupGUITest {
         server = mockServer;
         viewer = server.addPlayer("Viewer");
         viewer.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.create", true);
+        viewer.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.restore", true);
         command.getCooldownValidator().clearCooldowns(viewer.getUniqueId());
         time = new TestTime(server);
         while (viewer.nextComponentMessage() != null) {
@@ -269,7 +270,7 @@ class BackupGUITest {
             .playerName(viewer.getName())
             .backupTime(1000L * (index + 1))
             .backupReason("MANUAL")
-            .worldName("world")
+            .worldName(viewer.getWorld().getName())
             .locationY(64)
             .expLevel(10)
             .build()).toList();

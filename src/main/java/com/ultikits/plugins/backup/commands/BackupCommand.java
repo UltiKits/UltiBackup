@@ -160,7 +160,7 @@ public class BackupCommand extends BaseCommandExecutor {
         
         BackupMetadata backup = backups.get(number - 1);
         
-        confirmation.openForCommand(player, backup);
+        confirmation.checkAndOpen(player, backup);
     }
     
     /**
@@ -255,8 +255,10 @@ public class BackupCommand extends BaseCommandExecutor {
         send(sender, "backup.help.open");
         send(sender, "backup.help.list");
         send(sender, "backup.help.create");
-        send(sender, "backup.help.restore");
-        send(sender, "backup.help.restore_force");
+        if (backupService.mayRestore(sender, true)) {
+            send(sender, "backup.help.restore");
+            send(sender, "backup.help.restore_force");
+        }
         if (sender.hasPermission("ultibackup.admin")) {
             send(sender, "backup.help.saveall");
             send(sender, "backup.help.admin");
@@ -268,9 +270,13 @@ public class BackupCommand extends BaseCommandExecutor {
      * Handle restore operation with checksum verification.
      */
     private void handleRestore(Player sender, Player target, BackupMetadata backup) {
-        BackupService.RestoreResult result = backupService.restoreBackup(target, backup);
+        var restore = backupService.restoreBackup(sender, target, backup, null, false);
+        if (restore.access() != BackupService.RestoreAccess.ALLOWED) {
+            confirmation.answer(sender, target, backup, restore.access());
+            return;
+        }
         
-        switch (result) {
+        switch (restore.result()) {
             case SUCCESS:
                 send(sender, "backup.message.restored");
                 if (!sender.equals(target)) {

@@ -53,6 +53,7 @@ class BackupCommandHelpTest {
         player.setLocale(Locale.ENGLISH);
         var framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         player.addAttachment(framework, "ultibackup.use", true);
+        player.addAttachment(framework, "ultibackup.restore", true);
         player.addAttachment(framework, "ultibackup.admin", admin);
         while (player.nextComponentMessage() != null) {
             continue;

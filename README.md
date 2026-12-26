@@ -102,18 +102,18 @@ backup_exp: true               # 是否备份经验值
 |------|------|------|
 | `/backup` | 打开备份管理 GUI | `ultibackup.use` |
 | `/backup list` | 列出我的备份（最多显示 5 个） | `ultibackup.use` |
-| `/backup create` | 创建手动备份 | `ultibackup.create` |
-| `/backup restore <编号>` | 恢复指定编号的备份 | `ultibackup.use` |
-| `/backup restore <编号> force` | 强制恢复损坏的备份 | `ultibackup.use` |
+| `/backup create` | 创建手动备份 | `ultibackup.use` 和 `ultibackup.create` |
+| `/backup restore <编号>` | 恢复指定编号的备份 | `ultibackup.use` 和 `ultibackup.restore` |
+| `/backup restore <编号> force` | 确认后恢复，校验失败也可以 | `ultibackup.use` 和 `ultibackup.restore` |
 | `/backup help` | 显示帮助信息 | `ultibackup.use` |
 
 ### 管理员命令
 
 | 命令 | 描述 | 权限 |
 |------|------|------|
-| `/backup saveall` | 备份所有在线玩家 | `ultibackup.admin` |
-| `/backup admin <玩家>` | 查看指定玩家的备份 | `ultibackup.admin` |
-| `/backup admin create <玩家>` | 为指定玩家创建备份 | `ultibackup.admin` |
+| `/backup saveall` | 备份所有在线玩家 | `ultibackup.use` 和 `ultibackup.admin` |
+| `/backup admin <玩家>` | 查看指定玩家的备份 | `ultibackup.use` 和 `ultibackup.admin` |
+| `/backup admin create <玩家>` | 为指定玩家创建备份 | `ultibackup.use` 和 `ultibackup.admin` |
 
 ### 命令别名
 
@@ -125,7 +125,8 @@ backup_exp: true               # 是否备份经验值
 
 | 权限 | 描述 | 默认 |
 |------|------|------|
-| `ultibackup.use` | 使用备份功能 | op |
+| `ultibackup.use` | 打开备份菜单，查看、列出和预览自己的备份 | op |
+| `ultibackup.restore` | 恢复自己的备份（命令和菜单）。备份须来自当前所在的世界 | op |
 | `ultibackup.create` | 创建手动备份（命令和菜单按钮，共用 30 秒冷却） | op |
 | `ultibackup.delete` | 删除备份 | op |
 | `ultibackup.auto` | 享受自动备份 | op |
@@ -136,7 +137,27 @@ backup_exp: true               # 是否备份经验值
 
 | 权限 | 描述 | 默认 |
 |------|------|------|
-| `ultibackup.admin` | 管理员权限（查看/创建他人备份） | op |
+| `ultibackup.admin` | 管理员权限（查看、创建、恢复和删除他人备份；包含恢复自己的备份；确认后可跨世界恢复） | op |
+
+### 恢复权限 / Restore permission
+
+- 所有 `/backup` 命令和菜单都需要 `ultibackup.use`。在此之外，恢复自己的备份需要 `ultibackup.restore` 或 `ultibackup.admin`，恢复别人的备份只认 `ultibackup.admin`。没有恢复权限的玩家仍可查看、列出和预览备份，菜单和 `/backup help` 不显示恢复的说明。
+- **从 4.0.1 或更早版本更新**：只授了 `ultibackup.use` 的玩家更新后不能再自己恢复备份。要照旧，请再授 `ultibackup.restore`。
+- 使用 LuckPerms 时，在控制台执行 `lp group <组名> permission set ultibackup.restore true` 即可授给一个组；管理组请执行 `lp group admin permission set ultibackup.use true` 和 `lp group admin permission set ultibackup.admin true`；`ultibackup.admin` 已包含恢复，但不包含 `ultibackup.use`。
+- 恢复是整份替换：背包、护甲、副手、末影箱和经验会换成备份里的内容（按备份内容和当前配置），现有内容不保留。
+- Every `/backup` command and the menu need `ultibackup.use`. On top of that, restoring your own backups needs `ultibackup.restore` or `ultibackup.admin`, and restoring another player's backup needs `ultibackup.admin`. Without a restore permission, players can still open the menu and list and preview backups; the restore lines are hidden in the menu and in `/backup help`.
+- **Updating from 4.0.1 or earlier:** players who hold only `ultibackup.use` can no longer restore their own backups. To keep that, also grant `ultibackup.restore`.
+- With LuckPerms, run `lp group <group> permission set ultibackup.restore true` in the console to grant it to a group. For an administrator group, run `lp group admin permission set ultibackup.use true` and `lp group admin permission set ultibackup.admin true`; `ultibackup.admin` includes restoring but not `ultibackup.use`.
+- A restore replaces the inventory, armor, off-hand, ender chest and experience with the backup's contents, as far as the backup holds them and the configuration restores them. What the player has now is not kept.
+
+### 来自其他世界的备份 / Backups from another world
+
+- 备份会记录创建时所在的世界，并与被恢复玩家当前所在的世界比较。相同时直接恢复。
+- 不同，或备份没有记录世界时：有 `ultibackup.admin` 的人会看到确认窗口，标题和确认按钮写明恢复到哪个世界，说明里写明备份来自哪个世界，确认后才恢复；其他玩家会被告知备份来自哪个世界，可以到那个世界恢复，或联系管理员。例如在下界死亡时的备份，玩家要回到下界恢复。
+- 确认窗口打开期间，如果权限被收回，或被恢复的玩家换了世界、离线或重新进服，则不恢复，并说明原因。
+- A backup records the world it was made in, which is compared with the world the restored player is in now. If they match, the restore goes ahead.
+- If they differ, or the backup records no world, someone with `ultibackup.admin` gets a confirmation: its title and Confirm button name the world being restored into, and its details name the world the backup came from. Everyone else is told which world the backup is from and can restore it there or ask an administrator. A backup made on death in the Nether, for example, is restored by going back to the Nether.
+- If the permission is withdrawn while the confirmation is open, or the restored player changes world, leaves or rejoins, nothing is restored and the reason is shown.
 
 ## 🏗️ 架构设计
 
@@ -219,7 +240,7 @@ complete: true
 ### 备份列表
 
 - 分页显示所有备份（每页 45 个）
-- 左键点击恢复。右键删除会与备份写入按提交顺序在后台执行。等待结果时可以继续游戏。界面仍打开时会显示删除结果并刷新，已被清理的备份会提示不存在。
+- 左键点击恢复（需要恢复权限）。右键删除会与备份写入按提交顺序在后台执行。等待结果时可以继续游戏。界面仍打开时会显示删除结果并刷新，已被清理的备份会提示不存在。
 - 显示备份时间、原因、位置信息
 
 ### 备份预览
@@ -228,10 +249,11 @@ complete: true
 - 只读模式，不可修改
 - 清晰展示备份内容
 
-### 强制恢复确认
+### 恢复确认
 
 - 校验失败时显示警告
-- 需要二次确认才能强制恢复
+- 跨世界恢复时写明来源世界和目标世界；两种情况同时出现时在同一个窗口说明
+- 需要二次确认才能恢复
 
 ## 📊 备份原因
 

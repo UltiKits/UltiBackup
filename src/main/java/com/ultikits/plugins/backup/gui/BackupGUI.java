@@ -22,7 +22,9 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 @Service
 public class BackupGUI {
@@ -36,7 +38,7 @@ public class BackupGUI {
     @Autowired private Messages messages;
 
     public GridSession open(Player viewer, UUID targetUuid, String targetName) {
-        return ui.show(viewer, new Browser(targetUuid, targetName).grid());
+        return ui.show(viewer, new Browser(viewer, targetUuid, targetName).grid());
     }
 
     private Text message(String path, Arg... arguments) {
@@ -47,13 +49,21 @@ public class BackupGUI {
         messages.send(player, messages.key(path), arguments);
     }
 
+    /** The world a backup was made in, or a note that it records none. */
+    static Text worldOf(Messages messages, BackupMetadata backup) {
+        String world = backup.getWorldName();
+        return world == null || world.isBlank() ? Text.of(messages.key("backup.gui.world_unknown")) : Text.plain(world);
+    }
+
     private final class Browser {
+        private final Player viewer;
         private final UUID targetUuid;
         private final String targetName;
         private List<BackupMetadata> backups;
         private int currentPage;
 
-        private Browser(UUID targetUuid, String targetName) {
+        private Browser(Player viewer, UUID targetUuid, String targetName) {
+            this.viewer = viewer;
             this.targetUuid = targetUuid;
             this.targetName = targetName;
             backups = List.copyOf(backupService.getBackups(targetUuid));
@@ -97,16 +107,17 @@ public class BackupGUI {
         }
 
         private ItemSpec backupIcon(BackupMetadata backup) {
+            boolean restorable = backupService.mayRestore(viewer, viewer.getUniqueId().equals(targetUuid));
             return ItemSpec.builder(Material.CHEST)
                 .name(Text.literal(Component.text(backup.getFormattedTime(), NamedTextColor.GOLD)))
-                .lore(List.of(
+                .lore(Stream.of(
                     message("backup.gui.reason", Arg.text("reason", message(backup.getReasonKey()))),
-                    message("backup.gui.world", Arg.string("world", backup.getWorldName())),
+                    message("backup.gui.world", Arg.text("world", worldOf(messages, backup))),
                     message("backup.gui.location", Arg.string("location", String.format("%.1f, %.1f, %.1f",
                         backup.getLocationX(), backup.getLocationY(), backup.getLocationZ()))),
                     message("backup.gui.level", Arg.number("level", backup.getExpLevel())), Text.plain(""),
-                    message("backup.gui.click_restore"), message("backup.gui.click_preview"),
-                    message("backup.gui.click_delete")))
+                    restorable ? message("backup.gui.click_restore") : null, message("backup.gui.click_preview"),
+                    message("backup.gui.click_delete")).filter(Objects::nonNull).toList())
                 .build();
         }
 
@@ -173,7 +184,12 @@ public class BackupGUI {
                 send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
                 return;
             }
-            switch (backupService.restoreBackup(target, row)) {
+            var restore = backupService.restoreBackup(viewer, target, row, null, false);
+            if (restore.access() != BackupService.RestoreAccess.ALLOWED) {
+                confirmation.answer(viewer, target, row, restore.access());
+                return;
+            }
+            switch (restore.result()) {
                 case SUCCESS -> {
                     send(viewer, "backup.message.restored");
                     if (!viewer.equals(target)) {
