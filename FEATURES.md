@@ -125,6 +125,7 @@ directly. If the file is missing or cannot be read, both only report
 **Who may restore, and where.** Both restore commands, a left-click in the menu and the Confirm button of the
 confirmation dialog go through `BackupService#checkRestore`, and Confirm checks again at the click. Restoring one's
 own backup needs `ultibackup.restore` or `ultibackup.admin`; restoring another player's needs `ultibackup.admin`.
+Both are in addition to `ultibackup.use`, which every `/backup` command needs.
 Without it the player is told `You need the <permission> permission to restore this backup.`
 The backup's recorded world is compared with the world the restored player is in. If they differ, or the backup
 records no world, a holder of `ultibackup.admin` gets the confirmation dialog, which names both worlds, and anyone

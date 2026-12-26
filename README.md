@@ -102,7 +102,7 @@ backup_exp: true               # 是否备份经验值
 |------|------|------|
 | `/backup` | 打开备份管理 GUI | `ultibackup.use` |
 | `/backup list` | 列出我的备份（最多显示 5 个） | `ultibackup.use` |
-| `/backup create` | 创建手动备份 | `ultibackup.create` |
+| `/backup create` | 创建手动备份 | `ultibackup.use` 和 `ultibackup.create` |
 | `/backup restore <编号>` | 恢复指定编号的备份 | `ultibackup.use` 和 `ultibackup.restore` |
 | `/backup restore <编号> force` | 确认后恢复，校验失败也可以 | `ultibackup.use` 和 `ultibackup.restore` |
 | `/backup help` | 显示帮助信息 | `ultibackup.use` |
@@ -111,9 +111,9 @@ backup_exp: true               # 是否备份经验值
 
 | 命令 | 描述 | 权限 |
 |------|------|------|
-| `/backup saveall` | 备份所有在线玩家 | `ultibackup.admin` |
-| `/backup admin <玩家>` | 查看指定玩家的备份 | `ultibackup.admin` |
-| `/backup admin create <玩家>` | 为指定玩家创建备份 | `ultibackup.admin` |
+| `/backup saveall` | 备份所有在线玩家 | `ultibackup.use` 和 `ultibackup.admin` |
+| `/backup admin <玩家>` | 查看指定玩家的备份 | `ultibackup.use` 和 `ultibackup.admin` |
+| `/backup admin create <玩家>` | 为指定玩家创建备份 | `ultibackup.use` 和 `ultibackup.admin` |
 
 ### 命令别名
 
@@ -141,13 +141,13 @@ backup_exp: true               # 是否备份经验值
 
 ### 恢复权限 / Restore permission
 
-- 恢复自己的备份需要 `ultibackup.restore`，或 `ultibackup.admin`。恢复别人的备份只认 `ultibackup.admin`。没有恢复权限的玩家仍可查看、列出和预览备份，菜单和 `/backup help` 不显示恢复的说明。
+- 所有 `/backup` 命令和菜单都需要 `ultibackup.use`。在此之外，恢复自己的备份需要 `ultibackup.restore` 或 `ultibackup.admin`，恢复别人的备份只认 `ultibackup.admin`。没有恢复权限的玩家仍可查看、列出和预览备份，菜单和 `/backup help` 不显示恢复的说明。
 - **从 4.0.1 或更早版本更新**：只授了 `ultibackup.use` 的玩家更新后不能再自己恢复备份。要照旧，请再授 `ultibackup.restore`。
-- 使用 LuckPerms 时，在控制台执行 `lp group <组名> permission set ultibackup.restore true` 即可授给一个组；管理组可用 `lp group admin permission set ultibackup.admin true`，它已包含恢复。
+- 使用 LuckPerms 时，在控制台执行 `lp group <组名> permission set ultibackup.restore true` 即可授给一个组；管理组请执行 `lp group admin permission set ultibackup.use true` 和 `lp group admin permission set ultibackup.admin true`；`ultibackup.admin` 已包含恢复，但不包含 `ultibackup.use`。
 - 恢复是整份替换：背包、护甲、副手、末影箱和经验会换成备份里的内容（按备份内容和当前配置），现有内容不保留。
-- Restoring your own backups needs `ultibackup.restore` or `ultibackup.admin`. Restoring another player's backup needs `ultibackup.admin`. Without either, players can still open the menu and list and preview backups; the restore lines are hidden in the menu and in `/backup help`.
+- Every `/backup` command and the menu need `ultibackup.use`. On top of that, restoring your own backups needs `ultibackup.restore` or `ultibackup.admin`, and restoring another player's backup needs `ultibackup.admin`. Without a restore permission, players can still open the menu and list and preview backups; the restore lines are hidden in the menu and in `/backup help`.
 - **Updating from 4.0.1 or earlier:** players who hold only `ultibackup.use` can no longer restore their own backups. To keep that, also grant `ultibackup.restore`.
-- With LuckPerms, run `lp group <group> permission set ultibackup.restore true` in the console to grant it to a group. For an administrator group, `lp group admin permission set ultibackup.admin true` already includes restoring.
+- With LuckPerms, run `lp group <group> permission set ultibackup.restore true` in the console to grant it to a group. For an administrator group, run `lp group admin permission set ultibackup.use true` and `lp group admin permission set ultibackup.admin true`; `ultibackup.admin` includes restoring but not `ultibackup.use`.
 - A restore replaces the inventory, armor, off-hand, ender chest and experience with the backup's contents, as far as the backup holds them and the configuration restores them. What the player has now is not kept.
 
 ### 来自其他世界的备份 / Backups from another world

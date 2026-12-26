@@ -13,18 +13,18 @@ Requires UltiTools-API 7.8.0 or later. If you are upgrading from a version befor
 
 ### Check before upgrading
 
-- Players who hold only `ultibackup.use` can no longer restore their own backups after this update. To keep that, also grant `ultibackup.restore`, for example `lp group <group> permission set ultibackup.restore true` with LuckPerms. Anyone with `ultibackup.admin` can already restore.
+- Players who hold only `ultibackup.use` can no longer restore their own backups after this update. To keep that, also grant `ultibackup.restore`, for example `lp group <group> permission set ultibackup.restore true` with LuckPerms. `ultibackup.admin` includes restoring; every `/backup` command still needs `ultibackup.use` as well.
 - A backup made in another world is no longer restored directly. Players restore it in the world it was made in; an administrator (`ultibackup.admin`) can restore it anywhere after confirming. This includes death backups: one made in the Nether is restored in the Nether.
-- 只授了 `ultibackup.use` 的玩家，更新后不能再自己恢复备份。要照旧，请再授 `ultibackup.restore`，例如使用 LuckPerms 时执行 `lp group <组名> permission set ultibackup.restore true`。有 `ultibackup.admin` 的人自带恢复。
+- 只授了 `ultibackup.use` 的玩家，更新后不能再自己恢复备份。要照旧，请再授 `ultibackup.restore`，例如使用 LuckPerms 时执行 `lp group <组名> permission set ultibackup.restore true`。`ultibackup.admin` 已包含恢复；所有 `/backup` 命令仍然都需要 `ultibackup.use`。
 - 来自其他世界的备份不再直接恢复。玩家要到备份所在的世界恢复；管理员（`ultibackup.admin`）确认后可在任何世界恢复。死亡备份也一样：在下界创建的，要在下界恢复。
 
 ### Changed
 
-- Restoring your own backup, by command or in the menu, now needs `ultibackup.restore` or `ultibackup.admin`. Restoring another player's backup needs `ultibackup.admin`. Without the permission nothing changes and the player is told which permission is missing. Listing, previewing, creating and deleting backups work as before.
+- Restoring your own backup, by command or in the menu, now needs `ultibackup.restore` or `ultibackup.admin` in addition to `ultibackup.use`. Restoring another player's backup needs `ultibackup.admin`. Without the permission nothing changes and the player is told which permission is missing. Listing, previewing, creating and deleting backups work as before.
 - When a backup was made in a different world from the one the restored player is in, or records no world, an administrator gets a confirmation that names both worlds, and other players are told which world the backup is from. If its checksum also fails, the same confirmation says so.
 - If the permission is withdrawn while a restore confirmation is open, or the restored player changes world, leaves or rejoins, nothing is restored and the reason is shown.
 - The menu and `/backup help` show the restore lines only to players who may restore.
-- 通过命令或菜单恢复自己的备份，现在需要 `ultibackup.restore` 或 `ultibackup.admin`。恢复别人的备份需要 `ultibackup.admin`。没有权限时不做任何改动，并提示缺少哪个权限。列出、预览、创建和删除备份不变。
+- 通过命令或菜单恢复自己的备份，除 `ultibackup.use` 外，现在还需要 `ultibackup.restore` 或 `ultibackup.admin`。恢复别人的备份需要 `ultibackup.admin`。没有权限时不做任何改动，并提示缺少哪个权限。列出、预览、创建和删除备份不变。
 - 备份所在的世界与被恢复玩家当前的世界不同，或备份没有记录世界时，管理员会看到写明两个世界的确认窗口，其他玩家会被告知备份来自哪个世界。如果同时校验失败，在同一个窗口说明。
 - 恢复确认窗口打开期间，如果权限被收回，或被恢复的玩家换了世界、离线或重新进服，则不恢复，并说明原因。
 - 菜单和 `/backup help` 只对有恢复权限的玩家显示恢复的说明。
