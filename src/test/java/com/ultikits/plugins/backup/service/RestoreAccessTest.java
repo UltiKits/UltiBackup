@@ -219,9 +219,10 @@ class RestoreAccessTest {
         assertThat(replies(player)).isEmpty();
         assertUnchanged(player);
         assertThat(plain(messages.render(dialogs.dialog().yes(), player))).isEqualTo("Confirm Cross-World Restore into home");
-        assertThat(body(player).getFirst()).isEqualTo("Backup Info:");
-        assertThat(body(player)).contains("  Time: " + saved.getFormattedTime(), "  Player: Owner",
-            "  Backup made in world: " + shown, "  Restoring into world: home");
+        assertThat(body(player)).containsExactly("Backup Info:",
+            "  Time: " + saved.getFormattedTime(), "  Player: Owner",
+            "  Backup made in world: " + shown, "  Restoring into world: home",
+            "This replaces the current inventory. Armor, off-hand, ender chest and experience are replaced if saved and enabled.");
 
         answer(true);
         assertThat(replies(player)).containsExactly(FORCED);
