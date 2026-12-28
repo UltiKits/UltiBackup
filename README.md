@@ -154,10 +154,10 @@ backup_exp: true               # 是否备份经验值
 
 - 备份会记录创建时所在的世界，并与被恢复玩家当前所在的世界比较。相同时直接恢复。
 - 不同，或备份没有记录世界时：有 `ultibackup.admin` 的人会看到确认窗口，标题和确认按钮写明恢复到哪个世界，说明里写明备份来自哪个世界，确认后才恢复；其他玩家会被告知备份来自哪个世界，可以到那个世界恢复，或联系管理员。例如在下界死亡时的备份，玩家要回到下界恢复。
-- 确认窗口打开期间，如果权限被收回，或被恢复的玩家换了世界、离线或重新进服，则不恢复，并说明原因。
+- 确认窗口打开期间，如果权限被收回，或被恢复的玩家换了世界、离线或重新进服，则不恢复。如果对话框仍在，点击确认会显示原因。
 - A backup records the world it was made in, which is compared with the world the restored player is in now. If they match, the restore goes ahead.
 - If they differ, or the backup records no world, someone with `ultibackup.admin` gets a confirmation: its title and Confirm button name the world being restored into, and its details name the world the backup came from. Everyone else is told which world the backup is from and can restore it there or ask an administrator. A backup made on death in the Nether, for example, is restored by going back to the Nether.
-- If the permission is withdrawn while the confirmation is open, or the restored player changes world, leaves or rejoins, nothing is restored and the reason is shown.
+- If the permission is withdrawn while the confirmation is open, or the restored player changes world, leaves or rejoins, nothing is restored. If the dialog is still open, pressing Confirm shows the reason.
 
 ## 🏗️ 架构设计
 
@@ -253,7 +253,8 @@ complete: true
 
 - 校验失败时显示警告
 - 跨世界恢复时写明来源世界和目标世界；两种情况同时出现时在同一个窗口说明
-- 需要二次确认才能恢复
+- 对话框显示备份时间和玩家。确认后会替换当前背包，护甲、副手、末影箱和经验仅在已备份且启用相应选项时替换。
+- 选择“取消”会收到取消提示。对话框被打断或等待 10 分钟超时都不会恢复。
 
 ## 📊 备份原因
 
