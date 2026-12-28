@@ -1,5 +1,7 @@
 package com.ultikits.plugins.backup.commands;
 
+import com.ultikits.plugins.backup.gui.ForceRestoreConfirmPage;
+import com.ultikits.plugins.backup.gui.RestoreDialogs;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupContent;
@@ -41,6 +43,8 @@ import static org.assertj.core.api.Assertions.assertThat;
     @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false")
 })
 class BackupCommandTest {
+    private final RestoreDialogs dialogs = new RestoreDialogs();
+    @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private UltiBackup module;
     @Autowired private BackupCommand command;
     @Autowired private BackupService backups;
@@ -52,7 +56,8 @@ class BackupCommandTest {
     private PlayerMock player;
 
     @BeforeEach
-    void setUp(ServerMock mockServer) {
+    void setUp(ServerMock mockServer) throws ReflectiveOperationException {
+        dialogs.install(confirmation);
         server = mockServer;
         framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         player = addPlayer("BackupOwner");
@@ -202,13 +207,14 @@ class BackupCommandTest {
         }
         dispatch("backup restore 2 force");
         var time = new TestTime(server);
-        for (int tick = 0; tick < 400 && player.getOpenInventory().getTopInventory() == null; tick++) {
+        for (int tick = 0; tick < 400 && !dialogs.openFor(player); tick++) {
             time.advanceTicks(1);
             Thread.sleep(10);
         }
-        var page = player.getOpenInventory().getTopInventory();
-        assertThat(page.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
-        assertThat(page.getItem(4).getType()).isEqualTo(tampered ? Material.BARRIER : Material.PAPER);
+        assertThat(dialogs.openFor(player)).isTrue();
+        assertThat(dialogs.dialog().yes()).isEqualTo(Text.of(messages.key("backup.confirm.button_confirm")));
+        assertThat(dialogs.dialog().body().contains(Text.of(messages.key("backup.confirm.warning_title"))))
+            .isEqualTo(tampered);
         assertThat(player.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertThat(player.nextComponentMessage()).isNull();
     }
@@ -223,6 +229,7 @@ class BackupCommandTest {
         }
         dispatch("backup restore 1 force");
         Component reply = awaitReply();
+        assertThat(dialogs.openFor(player)).isFalse();
         assertThat(player.getOpenInventory().getTopInventory()).isNull();
         assertThat(reply).isNotNull();
         player.sendMessage(reply);
@@ -239,6 +246,7 @@ class BackupCommandTest {
         assertThat(received).isNotNull();
         player.sendMessage(received);
         assertReply(reply, Arg.string("player", "Unknown"));
+        assertThat(dialogs.openFor(player)).isFalse();
         assertThat(player.getOpenInventory().getTopInventory()).isNull();
     }
 

@@ -1,5 +1,6 @@
 package com.ultikits.plugins.backup.gui;
 
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.plugins.backup.BackupTestLog;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.commands.BackupCommand;
@@ -42,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UltiToolsTest(value = UltiBackup.class, config =
     @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupMenusTest {
+    private final RestoreDialogs dialogs = new RestoreDialogs();
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupGUI browser;
     @Autowired private BackupCommand command;
@@ -53,7 +55,8 @@ class BackupMenusTest {
     private BackupMetadata saved;
 
     @BeforeEach
-    void openBrowser(ServerMock server) {
+    void openBrowser(ServerMock server) throws ReflectiveOperationException {
+        dialogs.install(confirmation);
         owner = server.addPlayer("Owner");
         owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.restore", true);
         time = new TestTime(server);
@@ -230,6 +233,7 @@ class BackupMenusTest {
         new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.file_unavailable"));
         assertThat(owner.nextComponentMessage()).isNull();
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        assertThat(dialogs.openFor(owner)).isFalse();
         assertThat(top().getSize()).as("still the backup browser, not the confirmation").isEqualTo(54);
     }
 
@@ -238,7 +242,7 @@ class BackupMenusTest {
         confirmation.open(owner, saved);
         time.advanceTicks(2);
         Files.delete(saved.getBackupFile().toPath());
-        click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        dialogs.answer(true);
         time.advanceTicks(2);
         new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.file_unavailable"));
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
@@ -254,10 +258,11 @@ class BackupMenusTest {
         assertions.assertMessage(owner, messages.key("backup.message.checksum_failed"));
         assertions.assertMessage(owner, messages.key("backup.message.checksum_hint"));
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
-        assertThat(top().getItem(4).getType()).isEqualTo(Material.BARRIER);
-        assertThat(top().getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(dialogs.openFor(owner)).isTrue();
+        assertThat(dialogs.dialog().body()).contains(Text.of(messages.key("backup.confirm.warning_title")));
+        assertThat(dialogs.dialog().yes()).isEqualTo(Text.of(messages.key("backup.confirm.button_confirm")));
 
-        click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        dialogs.answer(true);
         time.advanceTicks(2);
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertions.assertMessage(owner, messages.key("backup.message.force_restored"));
@@ -281,7 +286,7 @@ class BackupMenusTest {
             if (changed) {
                 Files.writeString(saved.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
             }
-            click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            dialogs.answer(true);
             time.advanceTicks(2);
             assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
             var message = PlainTextComponentSerializer.plainText().serialize(owner.nextComponentMessage());
@@ -301,7 +306,7 @@ class BackupMenusTest {
         assertThat(backups.loadBackupContent(saved)).isNotNull();
         assertThat(backups.verifyChecksum(saved)).isFalse();
 
-        click(23, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        dialogs.answer(true);
         time.advanceTicks(2);
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.force_restored"));

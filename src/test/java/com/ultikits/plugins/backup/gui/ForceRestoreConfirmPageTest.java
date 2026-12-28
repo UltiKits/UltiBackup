@@ -9,7 +9,6 @@ import com.ultikits.plugins.backup.service.BackupService.FileCheck;
 import com.ultikits.plugins.backup.service.BackupService.RestoreResult;
 import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.annotations.Autowired;
-import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
 import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
@@ -19,23 +18,20 @@ import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.GridSession;
-import com.ultikits.ultitools.ui.GridSlot;
-import io.papermc.paper.datacomponent.DataComponentTypes;
+import com.ultikits.ultitools.ui.CloseReason;
+import com.ultikits.ultitools.ui.UiSession;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -47,11 +43,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UltiToolsTest(value = UltiBackup.class, config =
     @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class ForceRestoreConfirmPageTest {
+    private final RestoreDialogs dialogs = new RestoreDialogs();
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupService service;
     @Autowired private BackupConfig config;
     @Autowired private Messages messages;
-    @Autowired private ItemRenderer renderer;
     private TestStorage fixture;
     private ServerMock server;
     private TestTime time;
@@ -65,7 +61,8 @@ class ForceRestoreConfirmPageTest {
     }
 
     @BeforeEach
-    void setUp(ServerMock mockServer) {
+    void setUp(ServerMock mockServer) throws ReflectiveOperationException {
+        dialogs.install(confirmation);
         fixture = (TestStorage) service;
         fixture.result = RestoreResult.SUCCESS;
         fixture.config = config;
@@ -83,8 +80,8 @@ class ForceRestoreConfirmPageTest {
 
     @Test
     void successResult() {
-        GridSession session = open(row);
-        click(23);
+        UiSession<Boolean> session = open(row);
+        answer(true);
         assertThat(fixture.restoredTo).isSameAs(target);
         assertThat(fixture.restored).isSameAs(row);
         assertThat(session.isOpen()).isFalse();
@@ -94,14 +91,14 @@ class ForceRestoreConfirmPageTest {
     @Test
     void successNotifiesTarget() {
         open(row);
-        click(23);
+        answer(true);
         assertMessage(target, "backup.message.restored_by_admin", Arg.string("admin", "Admin"));
     }
 
     @Test
     void successSamePersonDoesNotNotifyTwice() {
         open(rowFor(viewer));
-        click(23);
+        answer(true);
         assertThat(fixture.restoredTo).isSameAs(viewer);
         assertMessage(viewer, "backup.message.force_restored");
         assertThat(viewer.nextComponentMessage()).isNull();
@@ -111,7 +108,8 @@ class ForceRestoreConfirmPageTest {
     void logsWarning() {
         try (var log = new BackupTestLog()) {
             open(row);
-            click(23);
+            dialogs.answer(true);
+            answer(true);
             assertThat(log.messages(Level.WARNING)).containsExactly(ConsoleText.render(messages,
                 "backup.log.force_restored", Arg.string("admin", "Admin"), Arg.string("id", row.getId()),
                 Arg.string("player", "Target")));
@@ -122,7 +120,7 @@ class ForceRestoreConfirmPageTest {
     void logsWarningWithPlaceholdersFilled() {
         try (var log = new BackupTestLog()) {
             open(row);
-            click(23);
+            answer(true);
             assertThat(log.messages(Level.WARNING))
                 .containsExactly("Player Admin force-restored backup force-restore-id to Target (checksum failed)");
         }
@@ -134,8 +132,8 @@ class ForceRestoreConfirmPageTest {
     void failureSendsItsMessageAndDoesNotReportSuccess(RestoreResult result, String suffix) {
         fixture.result = result;
         try (var log = new BackupTestLog()) {
-            GridSession session = open(row);
-            click(23);
+            UiSession<Boolean> session = open(row);
+            answer(true);
             assertMessage(viewer, "backup.message." + suffix);
             assertThat(viewer.nextComponentMessage()).isNull();
             assertThat(target.nextComponentMessage()).isNull();
@@ -146,19 +144,20 @@ class ForceRestoreConfirmPageTest {
 
     @Test
     void sendsCancelledMessageWithoutRestoring() {
-        GridSession session = open(row);
-        click(21);
+        UiSession<Boolean> session = open(row);
+        answer(false);
         assertThat(fixture.restored).isNull();
         assertThat(session.isOpen()).isFalse();
         assertMessage(viewer, "backup.message.restore_cancelled");
     }
 
     @ParameterizedTest
-    @CsvSource({"23,button_confirm,Confirm Force Restore", "21,button_cancel,Cancel"})
-    void buttonNames(int slot, String suffix, String label) {
-        var icon = open(row).current().item(GridSlot.ofIndex(slot)).orElseThrow().icon();
-        assertThat(icon.name()).isEqualTo(Text.of(messages.key("backup.confirm." + suffix)));
-        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo(label);
+    @CsvSource({"true,button_confirm,Confirm Force Restore", "false,button_cancel,Cancel"})
+    void buttonNames(boolean yes, String suffix, String label) {
+        open(row);
+        var labelText = yes ? dialogs.dialog().yes() : dialogs.dialog().no();
+        assertThat(labelText).isEqualTo(Text.of(messages.key("backup.confirm." + suffix)));
+        assertThat(plain(messages.render(labelText, viewer))).isEqualTo(label);
     }
 
     @Test
@@ -173,9 +172,9 @@ class ForceRestoreConfirmPageTest {
     @Test
     void targetLeavesBeforeConfirmDoesNotRestoreOrReportSuccess() {
         try (var log = new BackupTestLog()) {
-            GridSession session = open(row);
+            UiSession<Boolean> session = open(row);
             target.disconnect();
-            click(23);
+            answer(true);
             assertThat(fixture.restored).isNull();
             assertMessage(viewer, "backup.message.player_offline", Arg.string("player", "Target"));
             assertThat(viewer.nextComponentMessage()).isNull();
@@ -202,6 +201,8 @@ class ForceRestoreConfirmPageTest {
         }
         assertThat(server.getScheduler().getActiveWorkers()).isEmpty();
         time.advanceTicks(2);
+        assertThat(dialogs.openFor(rejoined)).isFalse();
+        assertThat(dialogs.openFor(viewer)).isFalse();
         assertThat(rejoined.getOpenInventory().getTopInventory()).isNull();
         assertThat(viewer.getOpenInventory().getTopInventory()).isNull();
     }
@@ -209,12 +210,12 @@ class ForceRestoreConfirmPageTest {
     @Test
     void targetRejoinsBeforeConfirmDoesNotRestoreToTheNewConnection() {
         try (var log = new BackupTestLog()) {
-            GridSession session = open(row);
+            UiSession<Boolean> session = open(row);
             target.disconnect();
             var rejoined = new PlayerMock(server, "Target", target.getUniqueId());
             server.addPlayer(rejoined);
             drain(rejoined);
-            click(23);
+            answer(true);
             assertThat(fixture.restored).isNull();
             assertMessage(viewer, "backup.message.player_offline", Arg.string("player", "Target"));
             assertThat(rejoined.nextComponentMessage()).isNull();
@@ -225,22 +226,39 @@ class ForceRestoreConfirmPageTest {
 
     @Test
     void displaysOnlyBackupDetailsForVerifiedBackup() {
-        var session = confirmation.open(viewer, row, true);
-        var icon = session.current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
-        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo("Backup Info:");
-        assertThat(renderer.render(icon, viewer).getData(DataComponentTypes.LORE).lines()).map(this::plain)
-            .containsExactly("  Time: " + row.getFormattedTime(), "  Player: Target");
+        confirmation.open(viewer, row, true);
+        assertThat(body()).containsExactly("Backup Info:", "  Time: " + row.getFormattedTime(), "  Player: Target",
+            "This replaces the current inventory. Armor, off-hand, ender chest and experience are replaced if saved and enabled.");
     }
 
     @Test
     void displaysWarningAndBackupDetails() {
-        var icon = open(row).current().item(GridSlot.ofIndex(4)).orElseThrow().icon();
-        var displayed = renderer.render(icon, viewer);
-        assertThat(displayed.getType()).isEqualTo(Material.BARRIER);
-        assertThat(plain(messages.render(icon.name(), viewer))).isEqualTo("Warning: Backup Corrupted");
-        assertThat(displayed.getData(DataComponentTypes.LORE).lines()).map(this::plain)
-            .contains("Checksum verification failed for this backup", "  Time: " + row.getFormattedTime(),
-                "  Player: Target", "Force restore may result in item loss or corruption!");
+        open(row);
+        assertThat(body()).contains("Warning: Backup Corrupted", "Checksum verification failed for this backup",
+            "  Time: " + row.getFormattedTime(), "  Player: Target", "Force restore may result in item loss or corruption!");
+    }
+
+    private List<String> body() {
+        return dialogs.dialog().body().stream().map(line -> plain(messages.render(line, viewer))).toList();
+    }
+
+    @ParameterizedTest
+    @EnumSource(CloseReason.class)
+    void closedDialogCannotRestore(CloseReason reason) {
+        open(row);
+        dialogs.dismiss(reason);
+        answer(true);
+        assertThat(fixture.restored).isNull();
+        assertThat(viewer.nextComponentMessage()).isNull();
+    }
+
+    @Test
+    void disconnectAfterAnswerDiscardsRestore() {
+        open(row);
+        dialogs.answer(true);
+        viewer.disconnect();
+        time.advanceTicks(2);
+        assertThat(fixture.restored).isNull();
     }
 
     @Test
@@ -248,8 +266,8 @@ class ForceRestoreConfirmPageTest {
         var session = open(row);
         assertThat(session.viewer()).isSameAs(viewer);
         assertThat(session.isOpen()).isTrue();
-        assertThat(viewer.getOpenInventory().getTopInventory().getSize()).isEqualTo(27);
-        assertThat(session.current().title()).isEqualTo(Text.of(messages.key("backup.confirm.title")));
+        assertThat(viewer.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
+        assertThat(dialogs.dialog().title()).isEqualTo(Text.of(messages.key("backup.confirm.title")));
         assertThat(fixture.restored).isNull();
     }
 
@@ -273,18 +291,15 @@ class ForceRestoreConfirmPageTest {
         return metadata;
     }
 
-    private GridSession open(BackupMetadata metadata) {
+    private UiSession<Boolean> open(BackupMetadata metadata) {
         var session = confirmation.open(viewer, metadata);
         assertThat(session).isNotNull();
         time.advanceTicks(1);
         return session;
     }
 
-    private void click(int slot) {
-        var event = new InventoryClickEvent(viewer.getOpenInventory(), InventoryType.SlotType.CONTAINER,
-            slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        server.getPluginManager().callEvent(event);
-        assertThat(event.isCancelled()).isTrue();
+    private void answer(boolean yes) {
+        dialogs.answer(yes);
         time.advanceTicks(2);
     }
 

@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- Forced and cross-world restores now use a confirmation dialog. It describes what will be replaced, shows any checksum warning and expires after ten minutes.
+- 强制恢复和跨世界恢复改用确认对话框，说明将替换的内容，校验失败时显示警告。十分钟后对话框自动失效。
+
 ## [4.0.2] - 2026-12-26
 
 Requires UltiTools-API 7.8.0 or later. If you are upgrading from a version before 4.0.0, read the upgrade notes of the 4.0.0 release first; from 4.0.0, also read the 4.0.1 changes.
