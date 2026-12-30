@@ -232,7 +232,7 @@ class RestoreAccessTest {
         assertThat(body(player)).containsExactly("Owner · " + saved.getFormattedTime(), "Backup Info:",
             "  Time: " + saved.getFormattedTime(), "  Player: Owner",
             "  Backup made in world: " + shown, "  Restoring into world: home",
-            "This replaces the current inventory. Armor, off-hand, ender chest and experience are replaced if saved and enabled.");
+            "This replaces the current inventory.\nArmor, off-hand, ender chest and experience\nare replaced if saved and enabled.");
 
         answer(true);
         assertThat(replies(player)).containsExactly(FORCED);

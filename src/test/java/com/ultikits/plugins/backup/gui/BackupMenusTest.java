@@ -37,6 +37,10 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import com.ultikits.ultitools.ui.layout.Theme;
+import com.ultikits.ultitools.ui.layout.Node;
 import java.util.Locale;
 import java.util.logging.Level;
 
@@ -168,6 +172,61 @@ class BackupMenusTest {
         assertThat(backups.getBackup(saved.getId())).isNull();
         assertThat(saved.getBackupFile()).doesNotExist();
         assertions.assertMessage(owner, messages.key("backup.message.deleted"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void adminGetsWriteResultAfterClosing(boolean fail, ServerMock server, TestDialogs pages) throws Exception {
+        var admin = server.addPlayer("BackupAdmin");
+        admin.setOp(true);
+        admin.setLocale(Locale.ENGLISH);
+        browser.open(admin, owner.getUniqueId(), owner.getName());
+        steps.settle();
+        assertThat(pages.layout(admin).orElseThrow().targets()).noneMatch(t -> t.key() != null && t.key().startsWith("pager"));
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var fault = new StorageFault(backups, (actual, method, args) -> {
+            if (method.getName().equals("insert")) {
+                entered.countDown();
+                if (!release.await(10, TimeUnit.SECONDS) || fail) throw new IllegalStateException("Insert failed");
+            }
+            return StorageFault.run(actual, method, args);
+        })) {
+            try {
+                pages.clickKey(admin, "create");
+                steps.settle();
+                assertThat(entered.await(3, TimeUnit.SECONDS)).isTrue();
+                pages.close(admin);
+                steps.settle();
+            } finally {
+                release.countDown();
+                StorageFault.awaitWrites(backups);
+            }
+            steps.settle();
+            assertBackups(fail ? 1 : 2);
+            assertThat(backups.getBackups(admin.getUniqueId())).isEmpty();
+            assertThat(pages.current(admin)).isEmpty();
+            new MessageAssertions(messages).assertMessage(admin,
+                messages.key(fail ? "backup.message.create_failed" : "backup.message.created"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "restore-", "confirm"})
+    void adminIsToldWhenOwnerDied(String action, ServerMock server, TestDialogs pages) {
+        var admin = server.addPlayer("BackupAdmin");
+        admin.setOp(true);
+        var other = new DialogSteps(pages, time, admin);
+        browser.open(admin, owner.getUniqueId(), owner.getName());
+        other.settle();
+        if (!action.equals("create")) other.hit("row-");
+        if (action.equals("confirm")) other.hit("restore-");
+        owner.setHealth(0);
+        if (action.equals("confirm")) other.answer(true);
+        else other.hit(action);
+        new MessageAssertions(messages).assertMessage(admin, messages.key("backup.message.player_dead"),
+            com.ultikits.ultitools.text.Arg.string("player", owner.getName()));
+        assertThat(owner.getInventory().contains(Material.DIAMOND)).isFalse();
     }
 
     @Test
@@ -330,11 +389,37 @@ class BackupMenusTest {
 
     @Autowired private UiService ui;
 
+    private void assertUnstyled(com.ultikits.ultitools.text.Text label) {
+        var rendered = messages.render(label, owner);
+        for (var part : rendered.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)) {
+            assertThat(part.color()).isNull();
+        }
+    }
+
     // TestDialogs normally renders the panel. Feed the real fallback back through the same page handler.
     private <S, A> UiPage<S, A> plain(UiPage<S, A> page) {
         return UiPage.of(page.initial()).<A>view(state -> {
             UiIntent<? extends A> intent = page.view(state);
-            return intent instanceof Layout<? extends A> layout ? layout.fallback() : intent;
+            assertThat(intent.explicitTheme()).isSameAs(Theme.DARK);
+            assertUnstyled(intent.title());
+            if (intent instanceof Confirm prompt) {
+                assertUnstyled(prompt.yes());
+                assertUnstyled(prompt.no());
+            }
+            if (!(intent instanceof Layout<? extends A> layout)) return intent;
+            var fallback = (Choice<? extends A>) layout.fallback();
+            assertThat(fallback.explicitTheme()).isSameAs(Theme.DARK);
+            assertUnstyled(fallback.title());
+            fallback.options().forEach(option -> assertUnstyled(option.label()));
+            if (layout.root() instanceof Node.Flow<?> root && root.children().getLast() instanceof Node.Grid<?> cards) {
+                var card = (Node.Target<?>) cards.children().getFirst();
+                var box = (Node.Box<?>) card.child();
+                assertThat(box.style().fill()).isEqualTo(Theme.DARK.surface());
+                assertThat(box.style().border()).isEqualTo(Theme.DARK.border());
+                var icon = (Node.Icon<?>) ((Node.Flow<?>) box.child()).children().getFirst();
+                assertThat(icon.icon()).isEqualTo(UiIcon.item(Material.BOOK));
+            }
+            return fallback;
         }).onAsync(page::on);
     }
 
@@ -424,6 +509,7 @@ class BackupMenusTest {
         assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.DIAMOND);
         owner.getInventory().setItem(0, new ItemStack(Material.GOLD_INGOT));
         other.answer(true);
+        new MessageAssertions(messages).assertMessage(admin, messages.key("backup.message.not_found"));
         assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.GOLD_INGOT);
     }
 

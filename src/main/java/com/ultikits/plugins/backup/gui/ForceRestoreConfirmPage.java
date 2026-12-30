@@ -14,6 +14,7 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.UiService;
 import org.bukkit.Bukkit;
@@ -40,7 +41,7 @@ public class ForceRestoreConfirmPage {
         scheduler.async().run(() -> {
             FileCheck check = backupService.checkFile(row);
             scheduler.global().run(() -> {
-                if (!viewer.isOnline() || viewer.isDead() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer) {
+                if (!viewer.isOnline() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer || viewer.isDead()) {
                     return;
                 }
                 if (check == FileCheck.UNAVAILABLE) {
@@ -86,14 +87,11 @@ public class ForceRestoreConfirmPage {
                 return;
             }
             if (Boolean.TRUE.equals(result.value())) {
-                if (!viewer.isOnline() || viewer.isDead() || target.isDead() || !viewer.hasPermission("ultibackup.use")) return;
-                if (viewer != target && viewer.getWorld() != origin) return;
+                if (!canConfirm(viewer, target, row, origin)) return;
                 scheduler.async().run(() -> {
                     BackupMetadata current = backupService.getBackup(row.getId());
                     scheduler.global().run(() -> {
-                        if (!viewer.isOnline() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer || viewer.isDead()
-                                || !viewer.hasPermission("ultibackup.use") || target.isDead()
-                                || viewer != target && viewer.getWorld() != origin) return;
+                        if (!canConfirm(viewer, target, row, origin)) return;
                         if (!row.equals(current) || !consume(ticket)) {
                             send(viewer, "backup.message.not_found");
                             return;
@@ -115,6 +113,35 @@ public class ForceRestoreConfirmPage {
         return session;
     }
 
+    private boolean canConfirm(Player viewer, Player target, BackupMetadata row, org.bukkit.World origin) {
+        if (!viewer.isOnline() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer) return false;
+        if (!viewer.hasPermission("ultibackup.use")) {
+            send(viewer, "backup.message.no_permission");
+            return false;
+        }
+        if (viewer != target && viewer.getWorld() != origin) {
+            send(viewer, "backup.message.viewer_moved");
+            return false;
+        }
+        if (viewer.isDead()) {
+            send(viewer, "backup.message.player_dead", Arg.string("player", viewer.getName()));
+            return false;
+        }
+        return available(viewer, target, row);
+    }
+
+    boolean available(Player viewer, Player target, BackupMetadata row) {
+        if (target == null || Bukkit.getPlayer(target.getUniqueId()) != target || !target.isOnline()) {
+            answer(viewer, null, row, RestoreAccess.TARGET_OFFLINE);
+            return false;
+        }
+        if (target.isDead()) {
+            send(viewer, "backup.message.player_dead", Arg.string("player", target.getName()));
+            return false;
+        }
+        return true;
+    }
+
     Text summary(BackupMetadata row) {
         return message("backup.confirm.summary", Arg.string("player", row.getPlayerName()),
             Arg.string("time", row.getFormattedTime()));
@@ -125,7 +152,7 @@ public class ForceRestoreConfirmPage {
         Confirm.Builder dialog = Confirm.builder(otherWorld
             ? message("backup.confirm.title_other_world")
             : force ? message("backup.confirm.title") : message("backup.confirm.normal"));
-        dialog.yesTone(Tone.DANGER).summary(summary(row));
+        dialog.theme(Theme.DARK).yesTone(Tone.DANGER).summary(summary(row));
         if (!verified) {
             dialog.addBody(message("backup.confirm.warning_title"))
                 .addBody(message("backup.confirm.warning_line1"))
@@ -151,10 +178,7 @@ public class ForceRestoreConfirmPage {
 
     Player allowedTarget(Player viewer, BackupMetadata row) {
         Player target = Bukkit.getPlayer(UUID.fromString(row.getPlayerUuid()));
-        if (target == null) {
-            answer(viewer, null, row, RestoreAccess.TARGET_OFFLINE);
-            return null;
-        }
+        if (!available(viewer, target, row)) return null;
         RestoreAccess access = backupService.checkRestore(viewer, target, row, target.getWorld().getName());
         if (access != RestoreAccess.ALLOWED) {
             answer(viewer, target, row, access);

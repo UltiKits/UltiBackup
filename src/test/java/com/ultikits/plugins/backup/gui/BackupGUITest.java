@@ -10,12 +10,47 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import java.util.Locale;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import com.ultikits.plugins.backup.entity.BackupMetadata;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @UltiToolsTest(UltiBackup.class)
 class BackupGUITest {
     @Autowired private BackupGUI browser;
     @Autowired private BackupService backups;
+    @Autowired private UltiBackup module;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void decoratedWorldAndDamagedCrossWorldPrompt(String language, ServerMock server, TestDialogs pages) throws Exception {
+        var viewer = server.addPlayer("WWWWWWWWWWWWWWWW");
+        viewer.setOp(true);
+        viewer.setLocale(Locale.forLanguageTag(language));
+        var steps = new DialogSteps(pages, new TestTime(server), viewer);
+        var saved = backups.createBackup(viewer, "MANUAL");
+        String world = "&f&nOld&o&m§aWorld\nEast";
+        saved.setWorldName(world);
+        module.getDataOperator(BackupMetadata.class).update(saved);
+        Files.writeString(saved.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
+        browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+        steps.settle();
+        assertThat(steps.keys()).noneMatch(k -> k.startsWith("pager"));
+        assertThat(pages.layout(viewer).orElseThrow().lines()).allSatisfy(line ->
+            assertThat(line).doesNotContain("item.minecraft.", "block.minecraft.", "§"));
+        steps.hit("row-");
+        var detail = pages.layout(viewer).orElseThrow();
+        assertThat(detail.lines()).anyMatch(line -> line.contains("OldWorld East"));
+        assertThat(detail.targets()).anyMatch(t -> t.hint() != null && t.hint().contains(world));
+        steps.hit("restore-");
+        var confirm = pages.current(viewer).orElseThrow();
+        String body = String.join(" ", confirm.body());
+        assertThat(body).contains(viewer.getName(), viewer.getWorld().getName(), saved.getFormattedTime(),
+            language.equals("en") ? "Warning: Backup Corrupted" : "警告：备份已损坏",
+            language.equals("en") ? "item loss" : "物品丢失");
+        assertThat(body).contains(language.equals("en") ? "inventory.\nArmor" : "背包。\n护甲");
+        assertThat(confirm.buttons()).contains(language.equals("en") ? "Restore across worlds" : "跨世界恢复");
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})

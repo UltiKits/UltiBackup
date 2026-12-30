@@ -11,6 +11,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -82,18 +83,34 @@ public class BackupGUI {
             origin = viewer.getWorld();
         }
 
-        boolean active() {
-            return viewer.isOnline() && !viewer.isDead() && viewer.getWorld() == origin
-                && Bukkit.getPlayer(viewer.getUniqueId()) == viewer && viewer.hasPermission("ultibackup.use")
-                && (self || viewer.hasPermission("ultibackup.admin"));
+        // Only canvas text needs flattening. Tooltips and plain dialogs retain the original.
+        Text panel(Text value) {
+            String plain = PlainTextComponentSerializer.plainText().serialize(messages.render(value, viewer));
+            return Text.plain(plain.replaceAll("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])", "")
+                .replaceAll("\\R", " "));
+        }
+
+        boolean connected() {
+            return viewer.isOnline() && Bukkit.getPlayer(viewer.getUniqueId()) == viewer;
+        }
+
+        boolean active(boolean restoring) {
+            if (!connected()) return false;
+            if (viewer.isDead()) send(viewer, "backup.message.player_dead", Arg.string("player", viewer.getName()));
+            else if (viewer.getWorld() != origin) send(viewer, "backup.message.viewer_moved");
+            else if (!viewer.hasPermission("ultibackup.use")) send(viewer, "backup.message.no_permission");
+            else if (self || viewer.hasPermission("ultibackup.admin")) return true;
+            else if (restoring) send(viewer, "backup.message.restore_no_permission", Arg.string("permission", "ultibackup.admin"));
+            else send(viewer, "backup.message.no_permission");
+            return false;
         }
 
         void open() {
-            if (!active()) return;
+            if (!active(false)) return;
             UUID id = viewer.getUniqueId();
             opening.put(id, this);
             load(1, null).whenCompleteAsync((state, failure) -> {
-                if (!opening.remove(id, this) || !active()) return;
+                if (!opening.remove(id, this) || !active(false)) return;
                 if (failure != null) {
                     send(viewer, "backup.gui.list_failed");
                     return;
@@ -121,8 +138,8 @@ public class BackupGUI {
             var status = s.status == null ? count : s.status;
             var visible = s.rows.stream().skip((long) (s.page - 1) * ITEMS_PER_PAGE).limit(ITEMS_PER_PAGE).toList();
             var cards = visible.stream().map(this::card).toList();
-            var plain = Choice.<Action>builder(title).columns(2).addBody(status)
-                .addBody(message("backup.gui.page_indicator", Arg.number("current", s.page),
+            var plain = Choice.<Action>builder(title).theme(Theme.DARK).columns(2).addBody(status);
+            if (pages(s.rows) > 1) plain.addBody(message("backup.gui.page_indicator", Arg.number("current", s.page),
                     Arg.number("total", pages(s.rows))));
             if (visible.isEmpty()) plain.addBody(message("backup.gui.empty"));
             for (var backup : visible) {
@@ -134,10 +151,12 @@ public class BackupGUI {
             plain.option(Button.CREATE, message("backup.gui.create_new"));
             Node<Action> content = cards.isEmpty() ? EmptyState.<Action>builder(message("backup.gui.empty")).build()
                 : grid(2, 3, cards);
-            return Layout.<Action>builder(title).fallback(plain.build())
-                .root(column(2, Node.<Action>text(status).overflow(Overflow.ELLIPSIS), content))
-                .footer(grid(2, 4, Controls.<Action>pages(s.page, pages(s.rows), Page::new).key("pager"),
-                    Controls.<Action>button(message("backup.gui.create_new"), Button.CREATE, Tone.PRIMARY).key("create").hint(status)))
+            var create = Controls.<Action>button(message("backup.gui.create_new"), Button.CREATE, Tone.PRIMARY)
+                .key("create").hint(status);
+            return Layout.<Action>builder(panel(title)).theme(Theme.DARK).fallback(plain.build())
+                .root(column(2, Node.<Action>text(panel(status)).overflow(Overflow.ELLIPSIS), content))
+                .footer(pages(s.rows) == 1 ? create : grid(2, 4,
+                    Controls.<Action>pages(s.page, pages(s.rows), Page::new).key("pager"), create))
                 .build();
         }
 
@@ -146,8 +165,9 @@ public class BackupGUI {
         Node<Action> card(BackupMetadata backup) {
             Text time = Text.plain(backup.getFormattedTime());
             Text reason = reason(backup);
-            return target(time, (Action) new Select(backup), box(Style.builder().padding(2).build(),
-                row(3, icon(UiIcon.item(Material.CHEST), 16), column(0, text(time), text(reason)))))
+            return target(time, (Action) new Select(backup), box(Style.builder()
+                .fill(Theme.DARK.surface()).border(Theme.DARK.border()).padding(1).build(),
+                row(3, icon(UiIcon.item(Material.BOOK), 16), column(0, text(time), Node.<Action>text(panel(reason)).overflow(Overflow.ELLIPSIS)))))
                 .key("row-" + backup.getId()).hint(reason);
         }
 
@@ -158,7 +178,7 @@ public class BackupGUI {
                 world, message("backup.gui.location", Arg.string("location", String.format("%.1f, %.1f, %.1f",
                     backup.getLocationX(), backup.getLocationY(), backup.getLocationZ()))),
                 message("backup.gui.level", Arg.number("level", backup.getExpLevel())));
-            var plain = Choice.<Action>builder(confirmation.summary(backup)).body(info)
+            var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK).body(info)
                 .option(Button.BACK, message("backup.gui.back")).option(Button.PREVIEW, message("backup.gui.preview"))
                 .option(ChoiceOption.<Action>builder(Button.DELETE, message("backup.gui.delete")).tone(Tone.DANGER).build());
             var buttons = new java.util.ArrayList<Node<Action>>();
@@ -171,21 +191,17 @@ public class BackupGUI {
                 buttons.add(Controls.<Action>button(message("backup.gui.restore"), Button.RESTORE, Tone.SUCCESS)
                     .key("restore-" + id));
             }
-            return Layout.<Action>builder(confirmation.summary(backup)).fallback(plain.build())
-                .root(column(4, info.stream().map(line -> Node.<Action>hover(line, line,
-                    Node.<Action>text(line).overflow(Overflow.ELLIPSIS))).toList()))
+            return Layout.<Action>builder(panel(confirmation.summary(backup))).theme(Theme.DARK).fallback(plain.build())
+                .root(column(4, info.stream().map(line -> {
+                    Text label = panel(line);
+                    return Node.<Action>hover(label, line, Node.<Action>text(label).overflow(Overflow.ELLIPSIS));
+                }).toList()))
                 .footer(grid(buttons.size(), 3, buttons)).build();
         }
 
         CompletionStage<Optional<State>> act(State s, Object action) {
-            if (!active()) {
-                if (viewer.isOnline() && !viewer.isDead()) {
-                    if (!self && (action == Button.RESTORE || s.prompt != null && s.prompt.target != null)) {
-                        send(viewer, "backup.message.restore_no_permission", Arg.string("permission", "ultibackup.admin"));
-                    } else send(viewer, "backup.message.no_permission");
-                }
-                return completedFuture(UiPage.end());
-            }
+            boolean restoring = action == Button.RESTORE || s.prompt != null && s.prompt.target != null;
+            if (!active(restoring)) return completedFuture(UiPage.end());
             if (action instanceof Page(int page)) return completedFuture(UiPage.next(
                 new State(s.rows, page, null, null, null)));
             if (action instanceof Select(BackupMetadata row)) return completedFuture(UiPage.next(s.detail(row)));
@@ -200,16 +216,17 @@ public class BackupGUI {
                 if (!s.row.equals(backupService.getBackup(s.row.getId()))) return null;
                 return action == Button.RESTORE ? backupService.checkFile(s.row) : BackupService.FileCheck.VERIFIED;
             }, scheduler.async()).thenComposeAsync(check -> {
-                if (!session.isOpen() || !active()) return completedFuture(UiPage.end());
+                if (!session.isOpen() || !active(restoring)) return completedFuture(UiPage.end());
                 if (check == null) return refresh(s, message("backup.message.not_found"));
                 if (action == Button.PREVIEW) {
                     preview.open(viewer, s.row);
                 } else if (action == Button.RESTORE) {
                     return askRestore(s, check);
-                } else if (Boolean.TRUE.equals(action) && s.prompt != null && !s.prompt.target.isDead()
-                        && confirmation.consume(s.prompt.ticket)) {
+                } else if (Boolean.TRUE.equals(action) && s.prompt != null
+                        && confirmation.available(viewer, s.prompt.target, s.row)) {
+                    if (!confirmation.consume(s.prompt.ticket)) return refresh(s, message("backup.message.not_found"));
                     Text status = confirmation.restore(viewer, s.prompt.target, s.row, s.prompt.world, s.prompt.force);
-                    if (status != null) ui.show(viewer, Notice.builder(confirmation.summary(s.row)).addBody(status).build());
+                    if (status != null) ui.show(viewer, Notice.builder(confirmation.summary(s.row)).theme(Theme.DARK).addBody(status).build());
                 }
                 return completedFuture(UiPage.end());
             }, scheduler.entity(viewer));
@@ -217,7 +234,7 @@ public class BackupGUI {
 
         CompletionStage<Optional<State>> askRestore(State s, BackupService.FileCheck check) {
             Player target = confirmation.allowedTarget(viewer, s.row);
-            if (target == null || target.isDead()) return completedFuture(UiPage.end());
+            if (target == null) return completedFuture(UiPage.end());
             if (check == BackupService.FileCheck.UNAVAILABLE) {
                 send(viewer, "backup.message.file_unavailable");
                 return completedFuture(UiPage.end());
@@ -236,8 +253,9 @@ public class BackupGUI {
 
         CompletionStage<Optional<State>> create(State s) {
             Player target = Bukkit.getPlayer(owner);
-            if (target == null || target.isDead()) return refresh(s,
+            if (target == null || !target.isOnline()) return refresh(s,
                 message("backup.message.player_offline", Arg.string("player", name)));
+            if (target.isDead()) return refresh(s, message("backup.message.player_dead", Arg.string("player", name)));
             if (creating.contains(owner)) return refresh(s, message("backup.gui.pending"));
             Text error = self ? command.claimCreate(viewer) : null;
             if (error != null) return refresh(s, error);
@@ -254,7 +272,8 @@ public class BackupGUI {
                 return refresh(s, message("backup.message.no_permission"));
             }
             if (s.prompt == null) {
-                Confirm confirm = Confirm.builder(message("backup.gui.delete_title")).summary(confirmation.summary(s.row))
+                Confirm confirm = Confirm.builder(message("backup.gui.delete_title")).theme(Theme.DARK)
+                    .summary(confirmation.summary(s.row))
                     .addBody(message("backup.gui.delete_warning"))
                     .yes(message("backup.gui.delete")).yesTone(Tone.DANGER).no(message("backup.confirm.button_cancel")).build();
                 return completedFuture(UiPage.next(s.ask(new Prompt(confirm, confirmation.ticket(s.row), null, null, false))));
@@ -266,8 +285,8 @@ public class BackupGUI {
         }
 
         CompletionStage<Optional<State>> refresh(State s, Text status) {
-            if (!active() || !session.isOpen()) return completedFuture(UiPage.end());
-            messages.send(viewer, status);
+            if (connected()) messages.send(viewer, status);
+            if (!session.isOpen() || !active(false)) return completedFuture(UiPage.end());
             return load(s.page, status).thenApply(UiPage::next);
         }
     }

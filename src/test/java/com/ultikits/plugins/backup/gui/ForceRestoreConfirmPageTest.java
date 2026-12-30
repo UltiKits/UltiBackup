@@ -174,6 +174,7 @@ class ForceRestoreConfirmPageTest {
     void targetLeavesBeforeConfirmDoesNotRestoreOrReportSuccess() {
         try (var log = new BackupTestLog()) {
             UiSession<Boolean> session = open(row);
+            target.setHealth(0);
             target.disconnect();
             answer(true);
             assertThat(fixture.restored).isNull();
@@ -229,7 +230,7 @@ class ForceRestoreConfirmPageTest {
     void displaysOnlyBackupDetailsForVerifiedBackup() {
         confirmation.open(viewer, row, true);
         assertThat(body()).containsExactly("Backup Info:", "  Time: " + row.getFormattedTime(), "  Player: Target",
-            "This replaces the current inventory. Armor, off-hand, ender chest and experience are replaced if saved and enabled.");
+            "This replaces the current inventory.\nArmor, off-hand, ender chest and experience\nare replaced if saved and enabled.");
     }
 
     @Test
@@ -268,6 +269,7 @@ class ForceRestoreConfirmPageTest {
         assertThat(session.viewer()).isSameAs(viewer);
         assertThat(session.isOpen()).isTrue();
         assertThat(viewer.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
+        assertThat(dialogs.dialog().explicitTheme()).isSameAs(com.ultikits.ultitools.ui.layout.Theme.DARK);
         assertThat(dialogs.dialog().title()).isEqualTo(Text.of(messages.key("backup.confirm.title")));
         assertThat(fixture.restored).isNull();
     }
