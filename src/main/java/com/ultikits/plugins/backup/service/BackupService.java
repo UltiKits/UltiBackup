@@ -761,7 +761,9 @@ public class BackupService {
 
     private boolean deleteRowAndFile(BackupMetadata metadata) {
         // A row that is already gone was not deleted by this call (UltiBackup#29)
-        metadata = dataOperator.getById(metadata.getId());
+        var current = dataOperator.getById(metadata.getId());
+        if (!metadata.equals(current)) return false;
+        metadata = current;
         if (!owned(metadata) || metadata.getFilePath() == null) {
             return false;
         }

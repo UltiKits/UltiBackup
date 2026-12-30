@@ -9,6 +9,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Requires UltiTools-API 7.15.0 or later. The browser shows eight backups per page, with details and a read-only chest preview. Menu restores and deletions require confirmation. Cross-world confirmations list both worlds in the body.
+- 最低框架版本升至 UltiTools-API 7.15.0。每页显示八份备份，详情页可打开只读箱子预览。菜单恢复和删除均需确认，跨世界确认正文列出来源和目标世界。
+
 - Forced and cross-world restores now use a confirmation dialog. It describes what will be replaced, shows any checksum warning and expires after ten minutes.
 - 强制恢复和跨世界恢复改用确认对话框，说明将替换的内容，校验失败时显示警告。十分钟后对话框自动失效。
 

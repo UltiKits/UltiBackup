@@ -110,22 +110,20 @@ public class BackupCommand extends BaseCommandExecutor {
     /**
      * Ask, for the backup menu's create button, whether the player may create a backup of their own
      * now, and start the cooldown if so. The permission and the cooldown are those of
-     * {@code /backup create} (UltiKits/UltiBackup#76). A refused player is told why.
+     * {@code /backup create} (UltiKits/UltiBackup#76). Returns the refusal to display, or null on success.
      */
-    public boolean claimCreate(Player player) {
+    public Text claimCreate(Player player) {
         if (!player.hasPermission("ultibackup.create")) {
-            send(player, "backup.message.no_permission");
-            return false;
+            return Text.of(messages.key("backup.message.no_permission"));
         }
         var context = CommandContext.builder().sender(player).executor(this)
             .matchedMethod(getMappings().get("create")).build();
         var cooldown = getCooldownValidator().validate(context);
         if (!cooldown.isValid()) {
-            messages.send(player, cooldown.getErrorText());
-            return false;
+            return cooldown.getErrorText();
         }
         getCooldownValidator().applyCooldown(context);
-        return true;
+        return null;
     }
     
     /**

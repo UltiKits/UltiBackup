@@ -1,12 +1,14 @@
 package com.ultikits.plugins.backup.i18n;
 
+import com.ultikits.plugins.backup.gui.DialogSteps;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
+
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.gui.BackupGUI;
 import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.ultitools.annotations.Autowired;
-import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.text.MessageAssertions;
@@ -14,8 +16,6 @@ import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.GridSlot;
-import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +35,6 @@ class BackupReasonDisplayTest {
     @Autowired private BackupService backups;
     @Autowired private BackupGUI browser;
     @Autowired private Messages messages;
-    @Autowired private ItemRenderer renderer;
 
     @ParameterizedTest(name = "{0} in {1} shows {3}")
     @CsvSource({
@@ -74,16 +73,16 @@ class BackupReasonDisplayTest {
     }
 
     @Test
-    void guiLoreShowsCatalogueLabel(ServerMock server) {
+    void detailShowsCatalogueLabel(ServerMock server, TestDialogs pages) {
         PlayerMock viewer = player(server, "en");
         assertThat(backups.createBackup(viewer, "DEATH")).isNotNull();
-        var session = browser.open(viewer, viewer.getUniqueId(), viewer.getName());
-        new TestTime(server).advanceTicks(1);
-        var icon = session.current().item(GridSlot.ofIndex(0)).orElseThrow().icon();
-        var item = renderer.render(icon, viewer);
+        browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+        var steps = new DialogSteps(pages, new TestTime(server), viewer);
+        steps.settle();
+        steps.hit("row-");
         var expected = messages.render(Text.of(messages.key("backup.gui.reason"),
             Arg.text("reason", Text.of(messages.key("backup.reason.death")))), viewer);
-        assertThat(item.getData(DataComponentTypes.LORE).lines()).first().isEqualTo(expected);
+        assertThat(pages.layout(viewer).orElseThrow().lines()).contains("Reason: Death Backup");
         assertThat(PlainTextComponentSerializer.plainText().serialize(expected)).isEqualTo("Reason: Death Backup");
     }
 

@@ -71,6 +71,7 @@ class ForceRestoreConfirmPageTest {
         server = mockServer;
         time = new TestTime(server);
         viewer = player("Admin");
+        viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.use", true);
         viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.admin", true);
         target = player("Target");
         row = rowFor(target);
@@ -288,6 +289,7 @@ class ForceRestoreConfirmPageTest {
             .playerUuid(player.getUniqueId().toString()).backupTime(1700000000000L)
             .worldName(player.getWorld().getName()).build();
         metadata.setId("force-restore-id");
+        fixture.stored = metadata;
         return metadata;
     }
 
@@ -300,7 +302,7 @@ class ForceRestoreConfirmPageTest {
 
     private void answer(boolean yes) {
         dialogs.answer(yes);
-        time.advanceTicks(2);
+        new DialogSteps(null, time, viewer).settle();
     }
 
     private void assertMessage(PlayerMock player, String path, Arg... arguments) {
@@ -315,6 +317,8 @@ class ForceRestoreConfirmPageTest {
         private final CompletableFuture<BackupMetadata> checkStarted = new CompletableFuture<>();
         private final CompletableFuture<FileCheck> checkResult = new CompletableFuture<>();
         private RestoreResult result;
+        private BackupMetadata stored;
+        @Override public BackupMetadata getBackup(String id) { return stored; }
         private Player restoredTo;
         private BackupMetadata restored;
         private BackupConfig config;

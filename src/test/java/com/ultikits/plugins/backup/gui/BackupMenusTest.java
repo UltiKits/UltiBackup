@@ -1,6 +1,8 @@
 package com.ultikits.plugins.backup.gui;
 
-import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
+import java.lang.reflect.Proxy;
 import com.ultikits.plugins.backup.BackupTestLog;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.commands.BackupCommand;
@@ -43,7 +45,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UltiToolsTest(value = UltiBackup.class, config =
     @ConfigOverride(module = UltiBackup.class, entity = BackupConfig.class, key = "auto_backup.on_quit", value = "false"))
 class BackupMenusTest {
-    private final RestoreDialogs dialogs = new RestoreDialogs();
+    @Test void opensComponentPage(TestDialogs pages) { assertThat(pages.layout(owner)).isPresent(); }
+    private DialogSteps steps;
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupGUI browser;
     @Autowired private BackupCommand command;
@@ -55,11 +58,12 @@ class BackupMenusTest {
     private BackupMetadata saved;
 
     @BeforeEach
-    void openBrowser(ServerMock server) throws ReflectiveOperationException {
-        dialogs.install(confirmation);
+    void openBrowser(ServerMock server, TestDialogs pages) {
         owner = server.addPlayer("Owner");
         owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.restore", true);
         time = new TestTime(server);
+        steps = new DialogSteps(pages, time, owner);
+        owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.use", true);
         owner.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
         owner.getInventory().setHelmet(new ItemStack(Material.IRON_HELMET));
         owner.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
@@ -73,8 +77,8 @@ class BackupMenusTest {
             continue;
         }
         browser.open(owner, owner.getUniqueId(), owner.getName());
-        time.advanceTicks(1);
-        assertThat(top().getItem(0).getType()).isEqualTo(Material.CHEST);
+        steps.settle();
+        assertThat(steps.keys()).contains("row-" + saved.getId());
     }
 
     @ParameterizedTest
@@ -83,14 +87,15 @@ class BackupMenusTest {
         boolean previous = config.isBackupEnderchest();
         try {
             config.setBackupEnderchest(capture);
-            owner.closeInventory();
+            steps.pages().close(owner);
             assertThat(backups.createBackup(owner, "MANUAL")).isNotNull();
             browser.open(owner, owner.getUniqueId(), owner.getName());
-            time.advanceTicks(1);
+            steps.settle();
             config.setBackupEnderchest(restore);
             var added = new ItemStack(Material.GOLD_INGOT, 4);
             owner.getEnderChest().setItem(26, added);
-            click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            restore();
+            steps.answer(true);
             time.advanceTicks(2);
             new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.restored"));
             assertThat(owner.getEnderChest().getItem(26)).isEqualTo(capture && restore ? null : added);
@@ -99,10 +104,16 @@ class BackupMenusTest {
         }
     }
 
+    private void restore() {
+        steps.hit("row-");
+        steps.hit("restore-");
+    }
+
     @Test
-    void leftClickRestoresAndClosesTheBrowser() {
-        assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+    void onlyConfirmationRestoresAndClosesTheBrowser() {
+        restore();
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
+        steps.answer(true);
         time.advanceTicks(2);
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertThat(owner.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
@@ -110,8 +121,9 @@ class BackupMenusTest {
     }
 
     @Test
-    void shiftLeftOpensReadOnlyPreviewAndTabsKeepOriginalSlots() {
-        assertThat(click(0, ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY).isCancelled()).isTrue();
+    void opensReadOnlyPreviewAndTabsKeepOriginalSlots() {
+        steps.hit("row-");
+        steps.hit("preview-");
         time.advanceTicks(2);
         assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
@@ -134,11 +146,12 @@ class BackupMenusTest {
     }
 
     @Test
-    void rightClickChecksPermissionsBeforeDeleting() throws Exception {
+    void confirmationChecksPermissionsBeforeDeleting() throws Exception {
         var framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         owner.addAttachment(framework, "ultibackup.delete", false);
         owner.addAttachment(framework, "ultibackup.admin", false);
-        click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        steps.hit("row-");
+        steps.hit("delete-");
         time.advanceTicks(2);
         assertThat(backups.getBackup(saved.getId())).isNotNull();
         assertThat(saved.getBackupFile()).isFile();
@@ -146,8 +159,10 @@ class BackupMenusTest {
         assertions.assertMessage(owner, messages.key("backup.message.no_permission"));
 
         owner.addAttachment(framework, "ultibackup.delete", true);
-        click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
-        time.advanceTicks(2);
+        steps.hit("row-");
+        steps.hit("delete-");
+        assertThat(saved.getBackupFile()).isFile();
+        steps.answer(true);
         StorageFault.awaitWrites(backups);
         time.advanceTicks(2);
         assertThat(backups.getBackup(saved.getId())).isNull();
@@ -158,16 +173,15 @@ class BackupMenusTest {
     @Test
     void createButtonNeedsTheCreatePermission() throws Exception {
         allowCreate(false);
-        assertThat(createByButton(ClickType.LEFT)).isEqualTo("You don't have permission to do this!");
+        assertThat(createByButton()).isEqualTo("You don't have permission to do this!");
         assertBackups(1);
     }
 
     @Test
     void createButtonHasACooldown() throws Exception {
         allowCreate(true);
-        assertThat(createByButton(ClickType.LEFT)).isEqualTo("✔ Backup created successfully!");
-        // Another click type, because the framework already drops a second left-click within 250 ms.
-        assertThat(createByButton(ClickType.RIGHT)).startsWith("Frequent operations");
+        assertThat(createByButton()).isEqualTo("✔ Backup created successfully!");
+        assertThat(createByButton()).startsWith("Frequent operations");
         assertBackups(2);
     }
 
@@ -175,14 +189,14 @@ class BackupMenusTest {
     void createCommandStartsTheCooldownOfTheButton() throws Exception {
         allowCreate(true);
         assertThat(createByCommand()).isEqualTo("✔ Backup created successfully!");
-        assertThat(createByButton(ClickType.LEFT)).startsWith("Frequent operations");
+        assertThat(createByButton()).startsWith("Frequent operations");
         assertBackups(2);
     }
 
     @Test
     void createButtonStartsTheCooldownOfTheCommand() throws Exception {
         allowCreate(true);
-        assertThat(createByButton(ClickType.LEFT)).isEqualTo("✔ Backup created successfully!");
+        assertThat(createByButton()).isEqualTo("✔ Backup created successfully!");
         assertThat(createByCommand()).startsWith("Frequent operations");
         assertBackups(2);
     }
@@ -195,8 +209,8 @@ class BackupMenusTest {
         command.getCooldownValidator().clearCooldowns(owner.getUniqueId());
     }
 
-    private String createByButton(ClickType type) throws Exception {
-        click(47, type, type == ClickType.LEFT ? InventoryAction.PICKUP_ALL : InventoryAction.PICKUP_HALF);
+    private String createByButton() throws Exception {
+        steps.hit("create");
         time.advanceTicks(2);
         return onlyReply();
     }
@@ -228,21 +242,21 @@ class BackupMenusTest {
         if (unreadable) {
             Files.createDirectory(path);
         }
-        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        restore();
         time.advanceTicks(2);
         new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.file_unavailable"));
         assertThat(owner.nextComponentMessage()).isNull();
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
-        assertThat(dialogs.openFor(owner)).isFalse();
-        assertThat(top().getSize()).as("still the backup browser, not the confirmation").isEqualTo(54);
+        assertThat(steps.pages().current(owner)).isEmpty();
     }
 
     @Test
     void fileRemovedWhileConfirmationIsOpenIsReportedAsUnavailable() throws Exception {
         confirmation.open(owner, saved);
+        steps.settle();
         time.advanceTicks(2);
         Files.delete(saved.getBackupFile().toPath());
-        dialogs.answer(true);
+        steps.answer(true);
         time.advanceTicks(2);
         new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.file_unavailable"));
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
@@ -252,17 +266,17 @@ class BackupMenusTest {
     void checksumFailureRequiresConfirmationBeforeTouchingInventory() throws Exception {
         Files.writeString(saved.getBackupFile().toPath(), "# comment\n", StandardOpenOption.APPEND);
         assertThat(backups.verifyChecksum(saved)).isFalse();
-        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        restore();
         time.advanceTicks(2);
         var assertions = new MessageAssertions(messages);
         assertions.assertMessage(owner, messages.key("backup.message.checksum_failed"));
         assertions.assertMessage(owner, messages.key("backup.message.checksum_hint"));
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
-        assertThat(dialogs.openFor(owner)).isTrue();
-        assertThat(dialogs.dialog().body()).contains(Text.of(messages.key("backup.confirm.warning_title")));
-        assertThat(dialogs.dialog().yes()).isEqualTo(Text.of(messages.key("backup.confirm.button_confirm")));
+        var prompt = steps.pages().current(owner).orElseThrow();
+        assertThat(prompt.body()).contains("Warning: Backup Corrupted");
+        assertThat(prompt.buttons()).contains("Confirm Force Restore");
 
-        dialogs.answer(true);
+        steps.answer(true);
         time.advanceTicks(2);
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         assertions.assertMessage(owner, messages.key("backup.message.force_restored"));
@@ -282,11 +296,12 @@ class BackupMenusTest {
         owner.setLocale(Locale.forLanguageTag(language));
         try (var log = new BackupTestLog()) {
             confirmation.open(owner, saved);
+        steps.settle();
             time.advanceTicks(2);
             if (changed) {
                 Files.writeString(saved.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
             }
-            dialogs.answer(true);
+            steps.answer(true);
             time.advanceTicks(2);
             assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
             var message = PlainTextComponentSerializer.plainText().serialize(owner.nextComponentMessage());
@@ -300,16 +315,128 @@ class BackupMenusTest {
     @Test
     void forceRestoreAcceptsMalformedUtf8InComment() throws Exception {
         confirmation.open(owner, saved);
+        steps.settle();
         time.advanceTicks(2);
         Files.write(saved.getBackupFile().toPath(), new byte[] {'#', ' ', (byte) 0xff, '\n'},
             StandardOpenOption.APPEND);
         assertThat(backups.loadBackupContent(saved)).isNotNull();
         assertThat(backups.verifyChecksum(saved)).isFalse();
 
-        dialogs.answer(true);
+        steps.answer(true);
         time.advanceTicks(2);
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
         new MessageAssertions(messages).assertMessage(owner, messages.key("backup.message.force_restored"));
+    }
+
+    @Autowired private UiService ui;
+
+    // TestDialogs normally renders the panel. Feed the real fallback back through the same page handler.
+    private <S, A> UiPage<S, A> plain(UiPage<S, A> page) {
+        return UiPage.of(page.initial()).<A>view(state -> {
+            UiIntent<? extends A> intent = page.view(state);
+            return intent instanceof Layout<? extends A> layout ? layout.fallback() : intent;
+        }).onAsync(page::on);
+    }
+
+    @Test
+    void plainDialogUsesSameRestoreAndDeleteChecks(TestDialogs pages) throws Exception {
+        var field = BackupGUI.class.getDeclaredField("ui");
+        field.setAccessible(true);
+        var service = Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{UiService.class},
+            (proxy, method, args) -> {
+                if (args[1] instanceof UiPage<?, ?> page) args[1] = plain(page);
+                return method.invoke(ui, args);
+            });
+        owner.setLocale(Locale.ENGLISH);
+        owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.delete", true);
+        field.set(browser, service);
+        try {
+            browser.open(owner, owner.getUniqueId(), owner.getName());
+            steps.settle();
+            assertThat(pages.layout(owner)).isEmpty();
+            pages.clickName(owner, pages.current(owner).orElseThrow().buttons().getFirst());
+            steps.settle();
+            assertThat(pages.current(owner).orElseThrow().body()).contains("Reason: Manual Backup");
+            pages.clickName(owner, "Delete");
+            steps.settle();
+            steps.answer(false);
+            assertThat(saved.getBackupFile()).isFile();
+            pages.clickName(owner, "Restore");
+            steps.settle();
+            assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.DIRT);
+            steps.answer(true);
+            assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+            browser.open(owner, owner.getUniqueId(), owner.getName());
+            steps.settle();
+            pages.clickName(owner, pages.current(owner).orElseThrow().buttons().getFirst());
+            steps.settle();
+            pages.clickName(owner, "Delete");
+            steps.settle();
+            steps.answer(true);
+            StorageFault.awaitWrites(backups);
+            assertThat(saved.getBackupFile()).doesNotExist();
+        } finally {
+            field.set(browser, ui);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"restore-", "delete-"})
+    void closeDoesNotAuthorize(String key, TestDialogs pages) {
+        owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.delete", true);
+        steps.hit("row-");
+        steps.hit(key);
+        pages.close(owner);
+        steps.settle();
+        assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.DIRT);
+        assertThat(saved.getBackupFile()).isFile();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"restore-", "delete-", "create"})
+    void deathBeforeDispatchCannotChangeState(String action, TestDialogs pages) throws Exception {
+        allowCreate(true);
+        owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.delete", true);
+        if (!action.equals("create")) {
+            steps.hit("row-");
+            steps.hit(action);
+            pages.click(owner, true);
+        } else pages.clickKey(owner, "create");
+        owner.setHealth(0);
+        steps.settle();
+        StorageFault.awaitWrites(backups);
+        assertThat(saved.getBackupFile()).isFile();
+        assertThat(backups.getBackups(owner.getUniqueId())).filteredOn(b -> b.getBackupReason().equals("MANUAL")).hasSize(1);
+        assertThat(owner.getInventory().contains(Material.DIAMOND)).isFalse();
+    }
+
+    @Test
+    void simultaneousPromptsCannotRestoreTwice(ServerMock server, TestDialogs pages) {
+        var admin = server.addPlayer("SecondViewer");
+        admin.setOp(true);
+        var other = new DialogSteps(pages, time, admin);
+        restore();
+        browser.open(admin, owner.getUniqueId(), owner.getName());
+        other.settle();
+        other.hit("row-");
+        other.hit("restore-");
+        steps.answer(true);
+        assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.DIAMOND);
+        owner.getInventory().setItem(0, new ItemStack(Material.GOLD_INGOT));
+        other.answer(true);
+        assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.GOLD_INGOT);
+    }
+
+    @Test
+    void revokingDeleteWhilePromptIsOpenKeepsFileAndRow() throws Exception {
+        var permission = owner.addAttachment(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultibackup.delete", true);
+        steps.hit("row-");
+        steps.hit("delete-");
+        permission.setPermission("ultibackup.delete", false);
+        steps.answer(true);
+        StorageFault.awaitWrites(backups);
+        assertThat(saved.getBackupFile()).isFile();
+        assertThat(backups.getBackup(saved.getId())).isEqualTo(saved);
     }
 
     private Inventory top() {

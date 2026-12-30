@@ -1,7 +1,7 @@
 # UltiBackup
 
 [![UltiTools Module](https://img.shields.io/badge/UltiTools-Module-blue)](https://github.com/UltiKits/UltiTools-Reborn)
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.15.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 
 **UltiBackup** 是 UltiTools-API 框架的一个插件模块，为 Minecraft 服务器提供玩家背包备份与恢复功能。支持自动备份、手动备份、GUI 管理和数据完整性校验。
 
@@ -10,7 +10,7 @@
 ### 核心功能
 
 - 💾 **完整备份** - 备份背包、装备、副手、末影箱、经验值和位置信息
-- 🔄 **一键恢复** - 通过 GUI 或命令快速恢复任意备份
+- 🔄 **备份恢复** - 通过 GUI 或命令快速恢复任意备份
 - 🔍 **备份预览** - 恢复前预览备份内容（背包/装备/末影箱分页查看）
 - 🛡️ **数据校验** - SHA-256 校验和验证，检测文件损坏或篡改
 
@@ -35,7 +35,7 @@
 ## 📦 安装
 
 ### 依赖项
-- **UltiTools-API 7.8.0 或更高版本** - 核心框架。本模块声明 `api-version: 780`，更早的框架会拒绝加载它
+- **UltiTools-API 7.15.0 or later** - 核心框架。本模块声明 `api-version: 71500`，更早的框架会拒绝加载它
 
 ### 安装步骤
 1. 确保已安装 UltiTools-API
@@ -152,11 +152,11 @@ backup_exp: true               # 是否备份经验值
 
 ### 来自其他世界的备份 / Backups from another world
 
-- 备份会记录创建时所在的世界，并与被恢复玩家当前所在的世界比较。相同时直接恢复。
-- 不同，或备份没有记录世界时：有 `ultibackup.admin` 的人会看到确认窗口，标题和确认按钮写明恢复到哪个世界，说明里写明备份来自哪个世界，确认后才恢复；其他玩家会被告知备份来自哪个世界，可以到那个世界恢复，或联系管理员。例如在下界死亡时的备份，玩家要回到下界恢复。
+- 备份会记录创建时所在的世界，并与被恢复玩家当前所在的世界比较。相同时普通恢复命令可直接恢复，菜单恢复仍需确认。
+- 不同，或备份没有记录世界时：有 `ultibackup.admin` 的人会看到确认窗口，正文写明来源世界和目标世界，确认后才恢复；其他玩家会被告知备份来自哪个世界，可以到那个世界恢复，或联系管理员。例如在下界死亡时的备份，玩家要回到下界恢复。
 - 确认窗口打开期间，如果权限被收回，或被恢复的玩家换了世界、离线或重新进服，则不恢复。如果对话框仍在，点击确认会显示原因。
-- A backup records the world it was made in, which is compared with the world the restored player is in now. If they match, the restore goes ahead.
-- If they differ, or the backup records no world, someone with `ultibackup.admin` gets a confirmation: its title and Confirm button name the world being restored into, and its details name the world the backup came from. Everyone else is told which world the backup is from and can restore it there or ask an administrator. A backup made on death in the Nether, for example, is restored by going back to the Nether.
+- A backup records the world it was made in, which is compared with the world the restored player is in now. If they match, the ordinary command restores directly. The menu still asks for confirmation.
+- If they differ, or the backup records no world, someone with `ultibackup.admin` gets a confirmation: the body names both worlds. Everyone else is told which world the backup is from and can restore it there or ask an administrator. A backup made on death in the Nether, for example, is restored by going back to the Nether.
 - If the permission is withdrawn while the confirmation is open, or the restored player changes world, leaves or rejoins, nothing is restored. If the dialog is still open, pressing Confirm shows the reason.
 
 ## 🏗️ 架构设计
@@ -239,8 +239,8 @@ complete: true
 
 ### 备份列表
 
-- 分页显示所有备份（每页 45 个）
-- 左键点击恢复（需要恢复权限）。右键删除会与备份写入按提交顺序在后台执行。等待结果时可以继续游戏。界面仍打开时会显示删除结果并刷新，已被清理的备份会提示不存在。
+- 分页显示所有备份（每页 8 个，未加载材质包时使用普通对话框）
+- 选择备份查看详情，返回时保留页码。预览仍使用只读箱子。恢复（需要恢复权限）和删除都要再次确认。删除与备份写入按提交顺序在后台执行。等待结果时可以继续游戏。界面仍打开时会显示删除结果并刷新，已被清理的备份会提示不存在。
 - 显示备份时间、原因、位置信息
 
 ### 备份预览
