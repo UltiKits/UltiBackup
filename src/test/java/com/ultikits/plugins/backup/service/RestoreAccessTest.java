@@ -1,6 +1,7 @@
 package com.ultikits.plugins.backup.service;
 
-import com.ultikits.plugins.backup.gui.RestoreDialogs;
+import com.ultikits.plugins.backup.gui.DialogSteps;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.config.BackupConfig;
@@ -22,11 +23,6 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
@@ -71,7 +67,8 @@ class RestoreAccessTest {
     /** The four ways to restore. The confirmation page is reached from the menu, for a damaged backup. */
     enum Entry { COMMAND, FORCE_COMMAND, MENU, CONFIRM_PAGE }
 
-    private final RestoreDialogs dialogs = new RestoreDialogs();
+    private TestDialogs dialogs;
+    private DialogSteps steps;
     @Autowired private UltiBackup module;
     @Autowired private BackupService backups;
     @Autowired private BackupGUI browser;
@@ -91,7 +88,7 @@ class RestoreAccessTest {
     private BackupMetadata saved;
 
     @BeforeEach
-    void setUp(ServerMock mockServer) throws ReflectiveOperationException {
+    void setUp(ServerMock mockServer, TestDialogs pages) throws ReflectiveOperationException {
         setUi((UiService) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {UiService.class},
             (proxy, method, args) -> {
                 Object result = method.invoke(ui, args);
@@ -100,13 +97,14 @@ class RestoreAccessTest {
                 }
                 return result;
             }));
-        dialogs.install(confirmation);
+        dialogs = pages;
         server = mockServer;
         framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         time = new TestTime(server);
         home = world("home");
         mine = world("mine");
         player = join("Owner");
+        steps = new DialogSteps(dialogs, time, player);
         saved = save(player);
         holdSomethingElse(player);
     }
@@ -125,7 +123,12 @@ class RestoreAccessTest {
         if (entry == Entry.CONFIRM_PAGE) {
             damage();
         }
-        start(entry);
+        if (entry == Entry.MENU || entry == Entry.CONFIRM_PAGE) {
+            grant(player, "ultibackup.restore");
+            openMenu(player, player);
+            player.addAttachment(framework, "ultibackup.restore", false);
+            steps.hit("restore-");
+        } else start(entry);
         assertThat(replies(player)).containsExactly(NEEDS_RESTORE);
         assertNoConfirmation(player);
         assertUnchanged(player);
@@ -144,9 +147,13 @@ class RestoreAccessTest {
             damage();
         }
         start(entry);
+        if (entry == Entry.MENU) {
+            assertUnchanged(player);
+            answer(true);
+        }
         if (entry == Entry.FORCE_COMMAND || entry == Entry.CONFIRM_PAGE) {
             assertThat(title(player)).isEqualTo("⚠ Confirm Force Restore");
-            assertThat(plain(messages.render(dialogs.dialog().yes(), player))).isEqualTo(CONFIRM);
+            assertThat(dialogs.current(player).orElseThrow().buttons()).contains(CONFIRM);
             assertThat(String.join("\n", body(player))).doesNotContain("World");
             assertUnchanged(player);
             drain(player);
@@ -164,14 +171,17 @@ class RestoreAccessTest {
     void anotherPlayersBackupNeedsAdmin() {
         var admin = join("Admin");
         grant(admin, "ultibackup.restore");
+        grant(admin, "ultibackup.admin");
         openMenu(admin, player);
-        click(admin, 0);
+        admin.addAttachment(framework, "ultibackup.admin", false);
+        steps.hit("restore-");
         assertThat(replies(admin)).containsExactly(NEEDS_ADMIN);
         assertUnchanged(player);
 
         grant(admin, "ultibackup.admin");
         openMenu(admin, player);
-        click(admin, 0);
+        steps.hit("restore-");
+        answer(true);
         assertThat(replies(admin)).containsExactly(RESTORED);
         assertThat(replies(player)).containsExactly("Admin Admin has restored your inventory backup.");
         assertRestored(player);
@@ -215,14 +225,14 @@ class RestoreAccessTest {
         grant(player, "ultibackup.admin");
         madeIn(world);
         start(entry);
-        assertThat(title(player)).isEqualTo("⚠ Cross-world restore → home");
+        assertThat(title(player)).isEqualTo("⚠ Cross-world restore");
         assertThat(replies(player)).isEmpty();
         assertUnchanged(player);
-        assertThat(plain(messages.render(dialogs.dialog().yes(), player))).isEqualTo("Confirm Cross-World Restore into home");
-        assertThat(body(player)).containsExactly("Backup Info:",
+        assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Restore across worlds");
+        assertThat(body(player)).containsExactly("Owner · " + saved.getFormattedTime(), "Backup Info:",
             "  Time: " + saved.getFormattedTime(), "  Player: Owner",
             "  Backup made in world: " + shown, "  Restoring into world: home",
-            "This replaces the current inventory. Armor, off-hand, ender chest and experience are replaced if saved and enabled.");
+            "This replaces the current inventory.\nArmor, off-hand, ender chest and experience\nare replaced if saved and enabled.");
 
         answer(true);
         assertThat(replies(player)).containsExactly(FORCED);
@@ -236,10 +246,10 @@ class RestoreAccessTest {
         madeIn("mine");
         damage();
         start(entry);
-        assertThat(title(player)).isEqualTo("⚠ Cross-world restore → home");
+        assertThat(title(player)).isEqualTo("⚠ Cross-world restore");
         assertThat(replies(player)).isEmpty();
-        assertThat(plain(messages.render(dialogs.dialog().yes(), player))).isEqualTo("Confirm Cross-World Restore into home");
-        assertThat(body(player).getFirst()).isEqualTo("Warning: Backup Corrupted");
+        assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Restore across worlds");
+        assertThat(body(player)).startsWith("Owner · " + saved.getFormattedTime(), "Warning: Backup Corrupted");
         assertThat(body(player)).contains("Checksum verification failed for this backup",
             "  Backup made in world: mine", "  Restoring into world: home");
         assertUnchanged(player);
@@ -255,7 +265,8 @@ class RestoreAccessTest {
         grant(admin, "ultibackup.admin");
         admin.teleport(mine.getSpawnLocation());
         openMenu(admin, player);
-        click(admin, 0);
+        steps.hit("restore-");
+        answer(true);
         assertThat(replies(admin)).containsExactly(RESTORED);
         assertRestored(player);
 
@@ -263,8 +274,8 @@ class RestoreAccessTest {
         drain(player);
         madeIn("mine");
         openMenu(admin, player);
-        click(admin, 0);
-        assertThat(title(admin)).isEqualTo("⚠ Cross-world restore → home");
+        steps.hit("restore-");
+        assertThat(title(admin)).isEqualTo("⚠ Cross-world restore");
         assertUnchanged(player);
         answer(true);
         assertThat(replies(admin)).containsExactly(FORCED);
@@ -322,7 +333,7 @@ class RestoreAccessTest {
         grant(admin, "ultibackup.admin");
         madeIn("mine");
         openMenu(admin, player);
-        click(admin, 0);
+        steps.hit("restore-");
         awaitConfirmation(admin);
         admin.addAttachment(framework, "ultibackup.admin", false);
         answer(true);
@@ -338,7 +349,7 @@ class RestoreAccessTest {
         grant(admin, "ultibackup.admin");
         madeIn("mine");
         openMenu(admin, player);
-        click(admin, 0);
+        steps.hit("restore-");
         awaitConfirmation(admin);
         player.disconnect();
         if (rejoined) {
@@ -366,27 +377,28 @@ class RestoreAccessTest {
         assertThat(replies(player).stream().filter(line -> line.startsWith("/backup restore"))).hasSize(shown ? 2 : 0);
 
         openMenu(player, player);
-        assertThat(lore(player, 0).contains("Left-click: Restore this backup")).isEqualTo(shown);
-        assertThat(lore(player, 0)).contains("Shift+Left-click: Preview backup", "Right-click: Delete this backup");
+        assertThat(steps.keys().stream().anyMatch(k -> k.startsWith("restore-"))).isEqualTo(shown);
+        assertThat(steps.keys()).contains("preview-" + saved.getId(), "delete-" + saved.getId());
     }
 
     @Test
-    void theRestoreLineOfAnotherPlayersBackupsNeedsAdmin() {
+    void anotherPlayersBackupsNeedAdmin() {
         var viewer = join("Viewer");
         grant(viewer, "ultibackup.restore");
-        openMenu(viewer, player);
-        assertThat(lore(viewer, 0)).doesNotContain("Left-click: Restore this backup");
+        browser.open(viewer, player.getUniqueId(), player.getName());
+        steps.settle();
+        assertThat(dialogs.current(viewer)).isEmpty();
         grant(viewer, "ultibackup.admin");
         openMenu(viewer, player);
-        assertThat(lore(viewer, 0)).contains("Left-click: Restore this backup");
+        assertThat(steps.keys()).contains("restore-" + saved.getId());
     }
 
     @Test
     void aBackupWithoutAWorldCanBeListedAndPreviewed() {
         madeIn(null);
         openMenu(player, player);
-        assertThat(lore(player, 0)).contains("World: not recorded");
-        fire(player, 0, ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("World: not recorded");
+        steps.hit("preview-");
         assertThat(lore(player, 49)).contains("World: not recorded");
     }
 
@@ -412,7 +424,7 @@ class RestoreAccessTest {
             case FORCE_COMMAND -> dispatch("backup restore 1 force");
             case MENU, CONFIRM_PAGE -> {
                 openMenu(player, player);
-                click(player, 0);
+                steps.hit("restore-");
             }
         }
         settle();
@@ -440,18 +452,9 @@ class RestoreAccessTest {
 
     private void openMenu(PlayerMock viewer, PlayerMock owner) {
         browser.open(viewer, owner.getUniqueId(), owner.getName());
-        time.advanceTicks(1);
-        assertThat(top(viewer).getItem(0).getType()).isEqualTo(Material.CHEST);
-    }
-
-    private void click(PlayerMock viewer, int slot) {
-        fire(viewer, slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-    }
-
-    private void fire(PlayerMock viewer, int slot, ClickType type, InventoryAction action) {
-        Bukkit.getPluginManager().callEvent(new InventoryClickEvent(viewer.getOpenInventory(),
-            InventoryType.SlotType.CONTAINER, slot, type, action));
-        time.advanceTicks(2);
+        steps = new DialogSteps(dialogs, time, viewer);
+        steps.settle();
+        steps.hit("row-");
     }
 
     private World world(String name) {
@@ -544,29 +547,25 @@ class RestoreAccessTest {
     }
 
     private boolean confirmationOpen(PlayerMock viewer) {
-        return dialogs.openFor(viewer);
+        return dialogs.current(viewer).isPresent() && dialogs.layout(viewer).isEmpty();
     }
 
     private void assertNoConfirmation(PlayerMock viewer) {
         assertThat(confirmationOpen(viewer)).as("confirmation open").isFalse();
     }
 
-    private Inventory top(PlayerMock viewer) {
-        return viewer.getOpenInventory().getTopInventory();
-    }
-
     private String title(PlayerMock viewer) throws Exception {
         awaitConfirmation(viewer);
-        return plain(messages.render(dialogs.dialog().title(), viewer));
+        return dialogs.current(viewer).orElseThrow().title();
     }
 
     private void answer(boolean yes) {
-        dialogs.answer(yes);
+        steps.answer(yes);
         time.advanceTicks(2);
     }
 
     private List<String> body(PlayerMock viewer) {
-        return dialogs.dialog().body().stream().map(line -> plain(messages.render(line, viewer))).toList();
+        return dialogs.current(viewer).orElseThrow().body();
     }
 
     private List<String> lore(PlayerMock viewer, int slot) {

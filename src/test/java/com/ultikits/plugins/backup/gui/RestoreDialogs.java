@@ -13,7 +13,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** Capture only the confirmation page. Testkit 7.8 has no dialog driver. */
+/** Inject every close reason and retain the raw intent for message-key assertions. */
 public final class RestoreDialogs {
     private record Prompt(Player viewer, Confirm intent, CompletableFuture<UiResult<Boolean>> result)
             implements UiSession<Boolean> {

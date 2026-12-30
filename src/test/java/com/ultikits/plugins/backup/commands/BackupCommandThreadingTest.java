@@ -1,5 +1,7 @@
 package com.ultikits.plugins.backup.commands;
 
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
+
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.service.BackupService;
@@ -13,7 +15,6 @@ import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -127,7 +128,7 @@ class BackupCommandThreadingTest {
 
     @ParameterizedTest
     @EnumSource
-    void adminLooksUpOnlyUncachedNamesAndDoesSoOffTheMainThread(Cache cache, ServerMock server) throws Exception {
+    void adminLooksUpOnlyUncachedNamesAndDoesSoOffTheMainThread(Cache cache, ServerMock server, TestDialogs pages) throws Exception {
         var target = new ObservedOfflinePlayer("AwayPlayer", cache);
         server.getPlayerList().clearOfflinePlayers();
         server.getPlayerList().addOfflinePlayer(target);
@@ -143,12 +144,12 @@ class BackupCommandThreadingTest {
         try {
             assertThat(server.dispatchCommand(sender, "backup admin AwayPlayer")).isTrue();
             var time = new TestTime(server);
-            for (int tick = 0; tick < 400 && sender.getOpenInventory().getTopInventory() == null; tick++) {
+            for (int tick = 0; tick < 400 && pages.current(sender).isEmpty(); tick++) {
                 time.advanceTicks(1);
                 Thread.sleep(10);
             }
-            assertThat(sender.getOpenInventory().getTopInventory()).isNotNull();
-            assertThat(PlainTextComponentSerializer.plainText().serialize(sender.getOpenInventory().title()))
+            assertThat(pages.layout(sender)).isPresent();
+            assertThat(pages.current(sender).orElseThrow().title())
                 .isEqualTo("Inventory Backup - AwayPlayer");
             if (cache == Cache.HIT) {
                 assertThat(target.lookups).isEmpty();

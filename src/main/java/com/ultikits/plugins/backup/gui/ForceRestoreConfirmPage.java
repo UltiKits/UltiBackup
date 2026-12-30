@@ -13,12 +13,16 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.UiService;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
+import java.lang.ref.WeakReference;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.RejectedExecutionException;
 
 @Service
@@ -37,7 +41,7 @@ public class ForceRestoreConfirmPage {
         scheduler.async().run(() -> {
             FileCheck check = backupService.checkFile(row);
             scheduler.global().run(() -> {
-                if (Bukkit.getPlayer(viewer.getUniqueId()) != viewer) {
+                if (!viewer.isOnline() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer || viewer.isDead()) {
                     return;
                 }
                 if (check == FileCheck.UNAVAILABLE) {
@@ -49,7 +53,22 @@ public class ForceRestoreConfirmPage {
         });
     }
 
-    // The backup menu has already checked the file and received CHECKSUM_FAILED.
+    // Prompts for the same row share a ticket until one commits. Open prompts keep the key alive.
+    private final WeakHashMap<String, WeakReference<Ticket>> tickets = new WeakHashMap<>();
+    record Ticket(String id) {}
+    Ticket ticket(BackupMetadata row) {
+        var reference = tickets.get(row.getId());
+        Ticket existing = reference == null ? null : reference.get();
+        if (existing != null) return existing;
+        var ticket = new Ticket(row.getId());
+        tickets.remove(ticket.id());
+        tickets.put(ticket.id(), new WeakReference<>(ticket));
+        return ticket;
+    }
+    boolean consume(Ticket ticket) {
+        var current = tickets.get(ticket.id());
+        return current != null && current.get() == ticket && tickets.remove(ticket.id()) != null;
+    }
     public UiSession<Boolean> open(Player viewer, BackupMetadata row) {
         return open(viewer, row, false);
     }
@@ -60,10 +79,80 @@ public class ForceRestoreConfirmPage {
             return null;
         }
         String world = target.getWorld().getName();
+        Ticket ticket = ticket(row);
+        var origin = viewer.getWorld();
+        UiSession<Boolean> session = ui.show(viewer, prompt(row, world, verified, true));
+        session.result().thenAcceptAsync(result -> {
+            if (!result.isCompleted() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer) {
+                return;
+            }
+            if (Boolean.TRUE.equals(result.value())) {
+                if (!canConfirm(viewer, target, row, origin)) return;
+                scheduler.async().run(() -> {
+                    BackupMetadata current = backupService.getBackup(row.getId());
+                    scheduler.global().run(() -> {
+                        if (!canConfirm(viewer, target, row, origin)) return;
+                        if (!row.equals(current) || !consume(ticket)) {
+                            send(viewer, "backup.message.not_found");
+                            return;
+                        }
+                        restore(viewer, target, row, world, true);
+                    });
+                });
+            } else {
+                send(viewer, "backup.message.restore_cancelled");
+            }
+        }, scheduler.entity(viewer)).exceptionally(failure -> {
+            if (!(failure instanceof RejectedExecutionException)
+                    && !(failure.getCause() instanceof RejectedExecutionException)) {
+                plugin.getLogger().error(failure, ConsoleText.render(messages, "backup.log.restore_failed",
+                    Arg.string("id", String.valueOf(row.getId())), Arg.string("player", row.getPlayerName())));
+            }
+            return null;
+        });
+        return session;
+    }
+
+    private boolean canConfirm(Player viewer, Player target, BackupMetadata row, org.bukkit.World origin) {
+        if (!viewer.isOnline() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer) return false;
+        if (!viewer.hasPermission("ultibackup.use")) {
+            send(viewer, "backup.message.no_permission");
+            return false;
+        }
+        if (viewer != target && viewer.getWorld() != origin) {
+            send(viewer, "backup.message.viewer_moved");
+            return false;
+        }
+        if (viewer.isDead()) {
+            send(viewer, "backup.message.player_dead", Arg.string("player", viewer.getName()));
+            return false;
+        }
+        return available(viewer, target, row);
+    }
+
+    boolean available(Player viewer, Player target, BackupMetadata row) {
+        if (target == null || Bukkit.getPlayer(target.getUniqueId()) != target || !target.isOnline()) {
+            answer(viewer, null, row, RestoreAccess.TARGET_OFFLINE);
+            return false;
+        }
+        if (target.isDead()) {
+            send(viewer, "backup.message.player_dead", Arg.string("player", target.getName()));
+            return false;
+        }
+        return true;
+    }
+
+    Text summary(BackupMetadata row) {
+        return message("backup.confirm.summary", Arg.string("player", row.getPlayerName()),
+            Arg.string("time", row.getFormattedTime()));
+    }
+
+    Confirm prompt(BackupMetadata row, String world, boolean verified, boolean force) {
         boolean otherWorld = !world.equals(row.getWorldName());
         Confirm.Builder dialog = Confirm.builder(otherWorld
-            ? message("backup.confirm.title_other_world", Arg.string("world", world))
-            : message("backup.confirm.title"));
+            ? message("backup.confirm.title_other_world")
+            : force ? message("backup.confirm.title") : message("backup.confirm.normal"));
+        dialog.theme(Theme.DARK).yesTone(Tone.DANGER).summary(summary(row));
         if (!verified) {
             dialog.addBody(message("backup.confirm.warning_title"))
                 .addBody(message("backup.confirm.warning_line1"))
@@ -80,37 +169,16 @@ public class ForceRestoreConfirmPage {
         if (!verified) {
             dialog.addBody(message("backup.confirm.risk_warning"));
         }
-        dialog.yes(otherWorld ? message("backup.confirm.button_confirm_other_world", Arg.string("world", world))
-            : message("backup.confirm.button_confirm"))
+        dialog.yes(otherWorld ? message("backup.confirm.button_confirm_other_world")
+            : force ? message("backup.confirm.button_confirm") : message("backup.gui.restore"))
             .no(message("backup.confirm.button_cancel"));
 
-        UiSession<Boolean> session = ui.show(viewer, dialog.build());
-        session.result().thenAcceptAsync(result -> {
-            if (!result.isCompleted() || Bukkit.getPlayer(viewer.getUniqueId()) != viewer) {
-                return;
-            }
-            if (result.value()) {
-                restore(viewer, target, row, world);
-            } else {
-                send(viewer, "backup.message.restore_cancelled");
-            }
-        }, scheduler.entity(viewer)).exceptionally(failure -> {
-            if (!(failure instanceof RejectedExecutionException)
-                    && !(failure.getCause() instanceof RejectedExecutionException)) {
-                plugin.getLogger().error(failure, ConsoleText.render(messages, "backup.log.restore_failed",
-                    Arg.string("id", String.valueOf(row.getId())), Arg.string("player", row.getPlayerName())));
-            }
-            return null;
-        });
-        return session;
+        return dialog.build();
     }
 
-    private Player allowedTarget(Player viewer, BackupMetadata row) {
+    Player allowedTarget(Player viewer, BackupMetadata row) {
         Player target = Bukkit.getPlayer(UUID.fromString(row.getPlayerUuid()));
-        if (target == null) {
-            answer(viewer, null, row, RestoreAccess.TARGET_OFFLINE);
-            return null;
-        }
+        if (!available(viewer, target, row)) return null;
         RestoreAccess access = backupService.checkRestore(viewer, target, row, target.getWorld().getName());
         if (access != RestoreAccess.ALLOWED) {
             answer(viewer, target, row, access);
@@ -140,33 +208,37 @@ public class ForceRestoreConfirmPage {
         }
     }
 
-    private void restore(Player viewer, Player target, BackupMetadata row, String world) {
-        var restore = backupService.restoreBackup(viewer, target, row, world, true);
+    Text restore(Player viewer, Player target, BackupMetadata row, String world, boolean force) {
+        var restore = backupService.restoreBackup(viewer, target, row, world, force);
         if (restore.access() != RestoreAccess.ALLOWED) {
             answer(viewer, target, row, restore.access());
-            return;
+            return null;
         }
-        switch (restore.result()) {
+        Text status = switch (restore.result()) {
             case SUCCESS -> {
-                if (restore.checksumVerified()) {
-                    send(viewer, "backup.message.force_restored_verified");
-                } else {
-                    send(viewer, "backup.message.force_restored");
-                }
                 if (!viewer.equals(target)) {
                     send(target, "backup.message.restored_by_admin", Arg.string("admin", viewer.getName()));
                 }
+                if (!force) yield message("backup.message.restored");
                 Arg[] details = {
                     Arg.string("admin", viewer.getName()), Arg.string("id", String.valueOf(row.getId())),
                     Arg.string("player", target.getName())};
                 plugin.getLogger().warn(restore.checksumVerified()
                     ? ConsoleText.render(messages, "backup.log.force_restored_verified", details)
                     : ConsoleText.render(messages, "backup.log.force_restored", details));
+                yield restore.checksumVerified() ? message("backup.message.force_restored_verified")
+                    : message("backup.message.force_restored");
             }
-            case FILE_UNAVAILABLE -> send(viewer, "backup.message.file_unavailable");
-            case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
-            default -> send(viewer, "backup.message.restore_failed");
+            case FILE_UNAVAILABLE -> message("backup.message.file_unavailable");
+            case LOAD_FAILED -> message("backup.message.load_failed");
+            case CHECKSUM_FAILED -> force ? message("backup.message.restore_failed") : message("backup.message.checksum_failed");
+            default -> message("backup.message.restore_failed");
+        };
+        messages.send(viewer, status);
+        if (!force && restore.result() == BackupService.RestoreResult.CHECKSUM_FAILED) {
+            send(viewer, "backup.message.checksum_hint");
         }
+        return status;
     }
 
     private Text message(String path, Arg... arguments) {

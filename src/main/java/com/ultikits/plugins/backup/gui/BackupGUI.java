@@ -5,30 +5,28 @@ import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Service;
-import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.Grid;
-import com.ultikits.ultitools.ui.GridClick;
-import com.ultikits.ultitools.ui.GridItem;
-import com.ultikits.ultitools.ui.GridSession;
-import com.ultikits.ultitools.ui.GridSlot;
-import com.ultikits.ultitools.ui.UiService;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.*;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Stream;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import static com.ultikits.ultitools.ui.layout.Node.*;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 
 @Service
 public class BackupGUI {
-    private static final int ITEMS_PER_PAGE = 45;
+    private static final int ITEMS_PER_PAGE = 8;
 
     @Autowired private BackupService backupService;
     @Autowired private BackupCommand command;
@@ -36,10 +34,9 @@ public class BackupGUI {
     @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private UiService ui;
     @Autowired private Messages messages;
-
-    public GridSession open(Player viewer, UUID targetUuid, String targetName) {
-        return ui.show(viewer, new Browser(viewer, targetUuid, targetName).grid());
-    }
+    @Autowired private Scheduler scheduler;
+    private final java.util.Map<UUID, Browser> opening = new java.util.HashMap<>();
+    private final java.util.Set<UUID> creating = new java.util.HashSet<>();
 
     private Text message(String path, Arg... arguments) {
         return Text.of(messages.key(path), arguments);
@@ -55,158 +52,242 @@ public class BackupGUI {
         return world == null || world.isBlank() ? Text.of(messages.key("backup.gui.world_unknown")) : Text.plain(world);
     }
 
+    private sealed interface Action {}
+    private record Page(int number) implements Action {}
+    private record Select(BackupMetadata row) implements Action {}
+    private enum Button implements Action { BACK, CREATE, PREVIEW, DELETE, RESTORE }
+    private record Prompt(Confirm dialog, ForceRestoreConfirmPage.Ticket ticket, Player target,
+                          String world, boolean force) {}
+    private record State(List<BackupMetadata> rows, int page, BackupMetadata row, Prompt prompt, Text status) {
+        State detail(BackupMetadata selected) { return new State(rows, page, selected, null, null); }
+        State ask(Prompt question) { return new State(rows, page, row, question, null); }
+    }
+
+    public void open(Player viewer, UUID targetUuid, String targetName) {
+        new Browser(viewer, targetUuid, targetName).open();
+    }
+
     private final class Browser {
         private final Player viewer;
-        private final UUID targetUuid;
-        private final String targetName;
-        private List<BackupMetadata> backups;
-        private int currentPage;
+        private final UUID owner;
+        private final String name;
+        private final boolean self;
+        private final org.bukkit.World origin;
+        private UiSession<Ack> session;
 
-        private Browser(Player viewer, UUID targetUuid, String targetName) {
+        Browser(Player viewer, UUID owner, String name) {
             this.viewer = viewer;
-            this.targetUuid = targetUuid;
-            this.targetName = targetName;
-            backups = List.copyOf(backupService.getBackups(targetUuid));
+            this.owner = owner;
+            this.name = name;
+            self = viewer.getUniqueId().equals(owner);
+            origin = viewer.getWorld();
         }
 
-        private Grid grid() {
-            Grid.Builder grid = Grid.builder(message("backup.gui.title", Arg.string("player", targetName)), 6);
-            int start = currentPage * ITEMS_PER_PAGE;
-            int end = Math.min(start + ITEMS_PER_PAGE, backups.size());
-            for (int index = start; index < end; index++) {
-                BackupMetadata row = backups.get(index);
-                grid.set(GridSlot.ofIndex(index - start), GridItem.of(backupIcon(row), click -> select(click, row)));
+        // Only canvas text needs flattening. Tooltips and plain dialogs retain the original.
+        Text panel(Text value) {
+            String plain = PlainTextComponentSerializer.plainText().serialize(messages.render(value, viewer));
+            return Text.plain(plain.replaceAll("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])", "")
+                .replaceAll("\\R", " "));
+        }
+
+        boolean connected() {
+            return viewer.isOnline() && Bukkit.getPlayer(viewer.getUniqueId()) == viewer;
+        }
+
+        boolean active(boolean restoring) {
+            if (!connected()) return false;
+            if (viewer.isDead()) send(viewer, "backup.message.player_dead", Arg.string("player", viewer.getName()));
+            else if (viewer.getWorld() != origin) send(viewer, "backup.message.viewer_moved");
+            else if (!viewer.hasPermission("ultibackup.use")) send(viewer, "backup.message.no_permission");
+            else if (self || viewer.hasPermission("ultibackup.admin")) return true;
+            else if (restoring) send(viewer, "backup.message.restore_no_permission", Arg.string("permission", "ultibackup.admin"));
+            else send(viewer, "backup.message.no_permission");
+            return false;
+        }
+
+        void open() {
+            if (!active(false)) return;
+            UUID id = viewer.getUniqueId();
+            opening.put(id, this);
+            load(1, null).whenCompleteAsync((state, failure) -> {
+                if (!opening.remove(id, this) || !active(false)) return;
+                if (failure != null) {
+                    send(viewer, "backup.gui.list_failed");
+                    return;
+                }
+                session = UiPage.of(state).<Object>view(this::view).onAsync(this::act).show(ui, viewer);
+            }, scheduler.global());
+        }
+
+        CompletionStage<State> load(int page, Text status) {
+            return CompletableFuture.supplyAsync(() -> {
+                var rows = List.copyOf(backupService.getBackups(owner));
+                return new State(rows, Math.clamp(page, 1, pages(rows)), null, null, status);
+            }, scheduler.async());
+        }
+
+        int pages(List<BackupMetadata> rows) {
+            return Math.max(1, Math.ceilDiv(rows.size(), ITEMS_PER_PAGE));
+        }
+
+        UiIntent<?> view(State s) {
+            if (s.prompt != null) return s.prompt.dialog;
+            if (s.row != null) return detail(s.row);
+            var title = message("backup.gui.title", Arg.string("player", name));
+            var count = message("backup.gui.count", Arg.number("count", s.rows.size()));
+            var status = s.status == null ? count : s.status;
+            var visible = s.rows.stream().skip((long) (s.page - 1) * ITEMS_PER_PAGE).limit(ITEMS_PER_PAGE).toList();
+            var cards = visible.stream().map(this::card).toList();
+            var plain = Choice.<Action>builder(title).theme(Theme.DARK).columns(2).addBody(status);
+            if (pages(s.rows) > 1) plain.addBody(message("backup.gui.page_indicator", Arg.number("current", s.page),
+                    Arg.number("total", pages(s.rows))));
+            if (visible.isEmpty()) plain.addBody(message("backup.gui.empty"));
+            for (var backup : visible) {
+                plain.option(ChoiceOption.<Action>builder(new Select(backup), Text.plain(backup.getFormattedTime()))
+                    .detail(reason(backup)).build());
             }
-            ItemSpec filler = ItemSpec.builder(Material.GRAY_STAINED_GLASS_PANE).name(Text.plain(" ")).build();
-            for (int column = 0; column < 9; column++) {
-                grid.set(GridSlot.of(5, column), GridItem.of(filler));
-            }
-            int totalPages = Math.max(1, Math.ceilDiv(backups.size(), ITEMS_PER_PAGE));
-            grid.set(5, 0, currentPage > 0 ? navigation("backup.gui.previous_page") : filler,
-                click -> turnPage(click.session(), -1));
-            grid.set(5, 8, currentPage < totalPages - 1 ? navigation("backup.gui.next_page") : filler,
-                click -> turnPage(click.session(), 1));
-            grid.set(GridSlot.of(5, 4), GridItem.of(ItemSpec.builder(Material.BOOK)
-                .name(message("backup.gui.page_indicator", Arg.number("current", currentPage + 1),
-                    Arg.number("total", totalPages))).build()));
-            grid.set(5, 2, ItemSpec.builder(Material.EMERALD).name(message("backup.gui.create_new"))
-                .lore(List.of(message("backup.gui.create_new_lore"))).build(), this::create);
-            return grid.build();
-        }
-
-        private void turnPage(GridSession session, int offset) {
-            int requested = currentPage + offset;
-            if (requested >= 0 && requested < Math.ceilDiv(backups.size(), ITEMS_PER_PAGE)) {
-                currentPage = requested;
-                session.update(grid());
-            }
-        }
-
-        private ItemSpec navigation(String path) {
-            return ItemSpec.builder(Material.LIME_STAINED_GLASS_PANE).name(message(path)).build();
-        }
-
-        private ItemSpec backupIcon(BackupMetadata backup) {
-            boolean restorable = backupService.mayRestore(viewer, viewer.getUniqueId().equals(targetUuid));
-            return ItemSpec.builder(Material.CHEST)
-                .name(Text.literal(Component.text(backup.getFormattedTime(), NamedTextColor.GOLD)))
-                .lore(Stream.of(
-                    message("backup.gui.reason", Arg.text("reason", message(backup.getReasonKey()))),
-                    message("backup.gui.world", Arg.text("world", worldOf(messages, backup))),
-                    message("backup.gui.location", Arg.string("location", String.format("%.1f, %.1f, %.1f",
-                        backup.getLocationX(), backup.getLocationY(), backup.getLocationZ()))),
-                    message("backup.gui.level", Arg.number("level", backup.getExpLevel())), Text.plain(""),
-                    restorable ? message("backup.gui.click_restore") : null, message("backup.gui.click_preview"),
-                    message("backup.gui.click_delete")).filter(Objects::nonNull).toList())
+            if (s.page > 1) plain.option(new Page(s.page - 1), message("backup.gui.previous_page"));
+            if (s.page < pages(s.rows)) plain.option(new Page(s.page + 1), message("backup.gui.next_page"));
+            plain.option(Button.CREATE, message("backup.gui.create_new"));
+            Node<Action> content = cards.isEmpty() ? EmptyState.<Action>builder(message("backup.gui.empty")).build()
+                : grid(2, 3, cards);
+            var create = Controls.<Action>button(message("backup.gui.create_new"), Button.CREATE, Tone.PRIMARY)
+                .key("create").hint(status);
+            return Layout.<Action>builder(panel(title)).theme(Theme.DARK).fallback(plain.build())
+                .root(column(2, Node.<Action>text(panel(status)).overflow(Overflow.ELLIPSIS), content))
+                .footer(pages(s.rows) == 1 ? create : grid(2, 4,
+                    Controls.<Action>pages(s.page, pages(s.rows), Page::new).key("pager"), create))
                 .build();
         }
 
-        private void select(GridClick click, BackupMetadata row) {
-            switch (click.kind()) {
-                case LEFT -> restore(click, row);
-                case SHIFT_LEFT -> preview.open(click.viewer(), row);
-                case RIGHT, SHIFT_RIGHT -> delete(click, row);
-                default -> { }
-            }
+        Text reason(BackupMetadata backup) { return message(backup.getReasonKey()); }
+
+        Node<Action> card(BackupMetadata backup) {
+            Text time = Text.plain(backup.getFormattedTime());
+            Text reason = reason(backup);
+            return target(time, (Action) new Select(backup), box(Style.builder()
+                .fill(Theme.DARK.surface()).border(Theme.DARK.border()).padding(1).build(),
+                row(3, icon(UiIcon.item(Material.BOOK), 16), column(0, text(time), Node.<Action>text(panel(reason)).overflow(Overflow.ELLIPSIS)))))
+                .key("row-" + backup.getId()).hint(reason);
         }
 
-        private void create(GridClick click) {
-            Player viewer = click.viewer();
-            boolean self = viewer.getUniqueId().equals(targetUuid);
-            if (!self && !viewer.hasPermission("ultibackup.admin")) {
-                return;
+        Layout<Action> detail(BackupMetadata backup) {
+            String id = backup.getId();
+            Text world = message("backup.gui.world", Arg.text("world", worldOf(messages, backup)));
+            var info = List.of(message("backup.gui.reason", Arg.text("reason", reason(backup))),
+                world, message("backup.gui.location", Arg.string("location", String.format("%.1f, %.1f, %.1f",
+                    backup.getLocationX(), backup.getLocationY(), backup.getLocationZ()))),
+                message("backup.gui.level", Arg.number("level", backup.getExpLevel())));
+            var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK).body(info)
+                .option(Button.BACK, message("backup.gui.back")).option(Button.PREVIEW, message("backup.gui.preview"))
+                .option(ChoiceOption.<Action>builder(Button.DELETE, message("backup.gui.delete")).tone(Tone.DANGER).build());
+            var buttons = new java.util.ArrayList<Node<Action>>();
+            buttons.add(Controls.<Action>button(message("backup.gui.back"), Button.BACK).key("back"));
+            buttons.add(Controls.<Action>button(message("backup.gui.preview"), Button.PREVIEW, Tone.PRIMARY)
+                .key("preview-" + id));
+            buttons.add(Controls.<Action>button(message("backup.gui.delete"), Button.DELETE, Tone.DANGER).key("delete-" + id));
+            if (backupService.mayRestore(viewer, self)) {
+                plain.option(Button.RESTORE, message("backup.gui.restore"));
+                buttons.add(Controls.<Action>button(message("backup.gui.restore"), Button.RESTORE, Tone.SUCCESS)
+                    .key("restore-" + id));
             }
-            Player target = Bukkit.getPlayer(targetUuid);
-            if (target == null) {
-                send(viewer, "backup.message.player_offline", Arg.string("player", targetName));
-            } else if (!self || command.claimCreate(viewer)) {
-                GridSession session = click.session();
-                backupService.createBackupAsync(target, "MANUAL", result -> {
-                    if (!viewer.isOnline()) {
-                        return;
-                    }
-                    if (result == null) {
-                        send(viewer, "backup.message.create_failed");
-                        return;
-                    }
-                    send(viewer, "backup.message.created");
-                    if (session.isOpen()) {
-                        refresh(session);
-                    }
-                });
-            }
+            return Layout.<Action>builder(panel(confirmation.summary(backup))).theme(Theme.DARK).fallback(plain.build())
+                .root(column(4, info.stream().map(line -> {
+                    Text label = panel(line);
+                    return Node.<Action>hover(label, line, Node.<Action>text(label).overflow(Overflow.ELLIPSIS));
+                }).toList()))
+                .footer(grid(buttons.size(), 3, buttons)).build();
         }
 
-        private void delete(GridClick click, BackupMetadata row) {
-            Player viewer = click.viewer();
+        CompletionStage<Optional<State>> act(State s, Object action) {
+            boolean restoring = action == Button.RESTORE || s.prompt != null && s.prompt.target != null;
+            if (!active(restoring)) return completedFuture(UiPage.end());
+            if (action instanceof Page(int page)) return completedFuture(UiPage.next(
+                new State(s.rows, page, null, null, null)));
+            if (action instanceof Select(BackupMetadata row)) return completedFuture(UiPage.next(s.detail(row)));
+            if (action == Button.BACK) return completedFuture(UiPage.next(s.detail(null)));
+            if (action == Button.CREATE) return create(s);
+            if (s.prompt != null && !Boolean.TRUE.equals(action)) {
+                if (s.prompt.target != null) send(viewer, "backup.message.restore_cancelled");
+                return completedFuture(UiPage.next(s.detail(s.row)));
+            }
+            if (action == Button.DELETE || s.prompt != null && s.prompt.target == null) return delete(s);
+            return CompletableFuture.supplyAsync(() -> {
+                if (!s.row.equals(backupService.getBackup(s.row.getId()))) return null;
+                return action == Button.RESTORE ? backupService.checkFile(s.row) : BackupService.FileCheck.VERIFIED;
+            }, scheduler.async()).thenComposeAsync(check -> {
+                if (!session.isOpen() || !active(restoring)) return completedFuture(UiPage.end());
+                if (check == null) return refresh(s, message("backup.message.not_found"));
+                if (action == Button.PREVIEW) {
+                    preview.open(viewer, s.row);
+                } else if (action == Button.RESTORE) {
+                    return askRestore(s, check);
+                } else if (Boolean.TRUE.equals(action) && s.prompt != null
+                        && confirmation.available(viewer, s.prompt.target, s.row)) {
+                    if (!confirmation.consume(s.prompt.ticket)) return refresh(s, message("backup.message.not_found"));
+                    Text status = confirmation.restore(viewer, s.prompt.target, s.row, s.prompt.world, s.prompt.force);
+                    if (status != null) ui.show(viewer, Notice.builder(confirmation.summary(s.row)).theme(Theme.DARK).addBody(status).build());
+                }
+                return completedFuture(UiPage.end());
+            }, scheduler.entity(viewer));
+        }
+
+        CompletionStage<Optional<State>> askRestore(State s, BackupService.FileCheck check) {
+            Player target = confirmation.allowedTarget(viewer, s.row);
+            if (target == null) return completedFuture(UiPage.end());
+            if (check == BackupService.FileCheck.UNAVAILABLE) {
+                send(viewer, "backup.message.file_unavailable");
+                return completedFuture(UiPage.end());
+            }
+            String world = target.getWorld().getName();
+            boolean verified = check == BackupService.FileCheck.VERIFIED;
+            boolean cross = !world.equals(s.row.getWorldName());
+            if (!verified && !cross) {
+                send(viewer, "backup.message.checksum_failed");
+                send(viewer, "backup.message.checksum_hint");
+            }
+            boolean force = !verified || cross;
+            return completedFuture(UiPage.next(s.ask(new Prompt(confirmation.prompt(s.row, world, verified, force),
+                confirmation.ticket(s.row), target, world, force))));
+        }
+
+        CompletionStage<Optional<State>> create(State s) {
+            Player target = Bukkit.getPlayer(owner);
+            if (target == null || !target.isOnline()) return refresh(s,
+                message("backup.message.player_offline", Arg.string("player", name)));
+            if (target.isDead()) return refresh(s, message("backup.message.player_dead", Arg.string("player", name)));
+            if (creating.contains(owner)) return refresh(s, message("backup.gui.pending"));
+            Text error = self ? command.claimCreate(viewer) : null;
+            if (error != null) return refresh(s, error);
+            var result = new CompletableFuture<BackupMetadata>();
+            backupService.createBackupAsync(target, "MANUAL", result::complete);
+            creating.add(owner);
+            result.whenComplete((row, failure) -> creating.remove(owner));
+            return result.thenCompose(row -> refresh(s, row == null
+                ? message("backup.message.create_failed") : message("backup.message.created")));
+        }
+
+        CompletionStage<Optional<State>> delete(State s) {
             if (!viewer.hasPermission("ultibackup.delete") && !viewer.hasPermission("ultibackup.admin")) {
-                send(viewer, "backup.message.no_permission");
-                return;
+                return refresh(s, message("backup.message.no_permission"));
             }
-            GridSession session = click.session();
-            backupService.deleteBackupAsync(row, deleted -> {
-                if (viewer.isOnline() && session.isOpen()) {
-                    send(viewer, deleted ? "backup.message.deleted" : "backup.message.not_found");
-                    refresh(session);
-                }
-            });
+            if (s.prompt == null) {
+                Confirm confirm = Confirm.builder(message("backup.gui.delete_title")).theme(Theme.DARK)
+                    .summary(confirmation.summary(s.row))
+                    .addBody(message("backup.gui.delete_warning"))
+                    .yes(message("backup.gui.delete")).yesTone(Tone.DANGER).no(message("backup.confirm.button_cancel")).build();
+                return completedFuture(UiPage.next(s.ask(new Prompt(confirm, confirmation.ticket(s.row), null, null, false))));
+            }
+            if (!confirmation.consume(s.prompt.ticket)) return refresh(s, message("backup.message.not_found"));
+            var result = new CompletableFuture<Boolean>();
+            backupService.deleteBackupAsync(s.row, result::complete);
+            return result.thenCompose(deleted -> refresh(s, message(deleted ? "backup.message.deleted" : "backup.message.not_found")));
         }
 
-        private void refresh(GridSession session) {
-            backups = List.copyOf(backupService.getBackups(targetUuid));
-            session.update(grid());
-        }
-
-        private void restore(GridClick click, BackupMetadata row) {
-            Player viewer = click.viewer();
-            Player target = Bukkit.getPlayer(targetUuid);
-            if (target == null) {
-                send(viewer, "backup.message.player_offline", Arg.string("player", row.getPlayerName()));
-                return;
-            }
-            var restore = backupService.restoreBackup(viewer, target, row, null, false);
-            if (restore.access() != BackupService.RestoreAccess.ALLOWED) {
-                confirmation.answer(viewer, target, row, restore.access());
-                return;
-            }
-            switch (restore.result()) {
-                case SUCCESS -> {
-                    send(viewer, "backup.message.restored");
-                    if (!viewer.equals(target)) {
-                        send(target, "backup.message.restored_by_admin", Arg.string("admin", viewer.getName()));
-                    }
-                    click.session().close();
-                }
-                case CHECKSUM_FAILED -> {
-                    send(viewer, "backup.message.checksum_failed");
-                    send(viewer, "backup.message.checksum_hint");
-                    confirmation.open(viewer, row);
-                }
-                case FILE_UNAVAILABLE -> send(viewer, "backup.message.file_unavailable");
-                case NOT_FOUND -> send(viewer, "backup.message.not_found");
-                case LOAD_FAILED -> send(viewer, "backup.message.load_failed");
-                case RESTORE_FAILED -> send(viewer, "backup.message.restore_failed");
-            }
+        CompletionStage<Optional<State>> refresh(State s, Text status) {
+            if (connected()) messages.send(viewer, status);
+            if (!session.isOpen() || !active(false)) return completedFuture(UiPage.end());
+            return load(s.page, status).thenApply(UiPage::next);
         }
     }
 }

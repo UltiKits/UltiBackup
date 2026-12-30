@@ -71,6 +71,7 @@ class ForceRestoreConfirmPageTest {
         server = mockServer;
         time = new TestTime(server);
         viewer = player("Admin");
+        viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.use", true);
         viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.admin", true);
         target = player("Target");
         row = rowFor(target);
@@ -173,6 +174,7 @@ class ForceRestoreConfirmPageTest {
     void targetLeavesBeforeConfirmDoesNotRestoreOrReportSuccess() {
         try (var log = new BackupTestLog()) {
             UiSession<Boolean> session = open(row);
+            target.setHealth(0);
             target.disconnect();
             answer(true);
             assertThat(fixture.restored).isNull();
@@ -228,7 +230,7 @@ class ForceRestoreConfirmPageTest {
     void displaysOnlyBackupDetailsForVerifiedBackup() {
         confirmation.open(viewer, row, true);
         assertThat(body()).containsExactly("Backup Info:", "  Time: " + row.getFormattedTime(), "  Player: Target",
-            "This replaces the current inventory. Armor, off-hand, ender chest and experience are replaced if saved and enabled.");
+            "This replaces the current inventory.\nArmor, off-hand, ender chest and experience\nare replaced if saved and enabled.");
     }
 
     @Test
@@ -267,6 +269,7 @@ class ForceRestoreConfirmPageTest {
         assertThat(session.viewer()).isSameAs(viewer);
         assertThat(session.isOpen()).isTrue();
         assertThat(viewer.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
+        assertThat(dialogs.dialog().explicitTheme()).isSameAs(com.ultikits.ultitools.ui.layout.Theme.DARK);
         assertThat(dialogs.dialog().title()).isEqualTo(Text.of(messages.key("backup.confirm.title")));
         assertThat(fixture.restored).isNull();
     }
@@ -288,6 +291,7 @@ class ForceRestoreConfirmPageTest {
             .playerUuid(player.getUniqueId().toString()).backupTime(1700000000000L)
             .worldName(player.getWorld().getName()).build();
         metadata.setId("force-restore-id");
+        fixture.stored = metadata;
         return metadata;
     }
 
@@ -300,7 +304,7 @@ class ForceRestoreConfirmPageTest {
 
     private void answer(boolean yes) {
         dialogs.answer(yes);
-        time.advanceTicks(2);
+        new DialogSteps(null, time, viewer).settle();
     }
 
     private void assertMessage(PlayerMock player, String path, Arg... arguments) {
@@ -315,6 +319,8 @@ class ForceRestoreConfirmPageTest {
         private final CompletableFuture<BackupMetadata> checkStarted = new CompletableFuture<>();
         private final CompletableFuture<FileCheck> checkResult = new CompletableFuture<>();
         private RestoreResult result;
+        private BackupMetadata stored;
+        @Override public BackupMetadata getBackup(String id) { return stored; }
         private Player restoredTo;
         private BackupMetadata restored;
         private BackupConfig config;

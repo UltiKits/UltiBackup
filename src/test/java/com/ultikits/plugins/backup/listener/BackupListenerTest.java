@@ -1,5 +1,8 @@
 package com.ultikits.plugins.backup.listener;
 
+import com.ultikits.plugins.backup.gui.DialogSteps;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
+
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.config.BackupConfig;
@@ -15,7 +18,6 @@ import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
-import com.ultikits.ultitools.ui.GridSession;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -61,13 +63,16 @@ class BackupListenerTest {
     private PlayerMock target;
     private Plugin framework;
     private TestTime time;
+    private DialogSteps steps;
 
     @BeforeEach
-    void setUp(ServerMock server) {
+    void setUp(ServerMock server, TestDialogs pages) {
         viewer = server.addPlayer("Viewer");
         target = server.addPlayer("OtherOwner");
         framework = Bukkit.getPluginManager().getPlugin("UltiTools");
         time = new TestTime(server);
+        steps = new DialogSteps(pages, time, viewer);
+        viewer.addAttachment(framework, "ultibackup.use", true);
         viewer.addAttachment(framework, "ultibackup.create", true);
         command.getCooldownValidator().clearCooldowns(viewer.getUniqueId());
         viewer.addAttachment(framework, "ultibackup.admin", false);
@@ -113,8 +118,8 @@ class BackupListenerTest {
                     Component.text("left"), PlayerQuitEvent.QuitReason.DISCONNECTED));
                 default -> {
                     browser.open(viewer, viewer.getUniqueId(), viewer.getName());
-                    time.advanceTicks(1);
-                    click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+                    steps.settle();
+                    steps.hit("create");
                 }
             }
             assertThat(inserted.get(5, TimeUnit.SECONDS)).as(reason).isNotSameAs(serverThread);
@@ -161,12 +166,11 @@ class BackupListenerTest {
         assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isFalse();
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {0, 46, 49})
-    void emptyAndFillerSlotsDoNotAct(int slot) {
-        var session = open();
-        assertThat(click(slot, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
-        assertThat(session.isOpen()).isTrue();
+    @Test
+    void emptyBrowserOffersOnlyCreation() {
+        viewer.addAttachment(framework, "ultibackup.admin", true);
+        open();
+        assertThat(steps.keys()).containsExactly("create");
         assertThat(backups.getBackups(target.getUniqueId())).isEmpty();
         assertThat(viewer.nextComponentMessage()).isNull();
     }
@@ -174,9 +178,10 @@ class BackupListenerTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void openingAnotherOwnersMenuDoesNotGrantCreationPermission(boolean admin) throws Exception {
-        viewer.addAttachment(framework, "ultibackup.admin", admin);
+        viewer.addAttachment(framework, "ultibackup.admin", true);
         open();
-        click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        viewer.addAttachment(framework, "ultibackup.admin", admin);
+        steps.hit("create");
         if (admin) {
             StorageFault.awaitWrites(backups);
             time.advanceTicks(2);
@@ -185,9 +190,9 @@ class BackupListenerTest {
                 assertThat(row.getBackupReason()).isEqualTo("MANUAL");
                 assertThat(backups.verifyChecksum(row)).isTrue();
             });
-            assertThat(viewer.getOpenInventory().getTopInventory().getItem(0).getType()).isEqualTo(Material.CHEST);
+            assertThat(steps.keys()).anyMatch(k -> k.startsWith("row-"));
         } else {
-            assertThat(viewer.nextComponentMessage()).isNull();
+            assertReply(viewer, "no_permission");
             assertThat(backups.getBackups(target.getUniqueId())).isEmpty();
         }
         assertThat(backups.getBackups(viewer.getUniqueId())).isEmpty();
@@ -203,7 +208,7 @@ class BackupListenerTest {
             }
             return StorageFault.run(actual, method, arguments);
         })) {
-            click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+            steps.hit("create");
             StorageFault.awaitWrites(backups);
             time.advanceTicks(2);
         }
@@ -217,11 +222,14 @@ class BackupListenerTest {
     void rejectsRestoreAndCreationForOfflineTarget(int slot) {
         viewer.addAttachment(framework, "ultibackup.admin", true);
         save();
-        var session = open();
+        open();
         target.disconnect();
-        click(slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        if (slot == 0) {
+            steps.hit("row-");
+            steps.hit("restore-");
+        } else steps.hit("create");
         assertReply(viewer, "player_offline", Arg.string("player", target.getName()));
-        assertThat(session.isOpen()).isTrue();
+        assertThat(steps.pages().current(viewer).isPresent()).isEqualTo(slot == 47);
         assertThat(backups.getBackups(target.getUniqueId())).hasSize(1);
     }
 
@@ -229,18 +237,20 @@ class BackupListenerTest {
     void successfulAdminRestoreNotifiesBothPlayers() {
         viewer.addAttachment(framework, "ultibackup.admin", true);
         save();
-        var session = open();
+        open();
         target.getInventory().clear();
-        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        steps.hit("row-");
+        steps.hit("restore-");
+        steps.answer(true);
         assertReply(viewer, "restored");
         assertReply(target, "restored_by_admin", Arg.string("admin", viewer.getName()));
         assertThat(target.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
-        assertThat(session.isOpen()).isFalse();
+        assertThat(steps.pages().current(viewer).orElseThrow().body()).contains("✔ Backup restored successfully!");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"load_failed", "restore_failed"})
-    void restoreErrorsKeepBrowserOpenAndDoNotMutateTarget(String reply) throws Exception {
+    void restoreErrorsCloseConfirmationAndDoNotMutateTarget(String reply) throws Exception {
         viewer.addAttachment(framework, "ultibackup.admin", true);
         var row = save();
         String body = reply.equals("load_failed") ? "not_a_backup: true\n"
@@ -249,12 +259,14 @@ class BackupListenerTest {
         row.setChecksum(BackupContent.calculateChecksum(body));
         module.getDataOperator(BackupMetadata.class).update(row);
         assertThat(backups.verifyChecksum(backups.getBackup(row.getId()))).isTrue();
-        var session = open();
+        open();
         var sentinel = new ItemStack(Material.EMERALD, 7);
         target.getInventory().setItem(0, sentinel);
-        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        steps.hit("row-");
+        steps.hit("restore-");
+        steps.answer(true);
         assertReply(viewer, reply);
-        assertThat(session.isOpen()).isTrue();
+        assertThat(steps.pages().current(viewer).orElseThrow().body()).isNotEmpty();
         assertThat(target.getInventory().getItem(0)).isEqualTo(sentinel);
     }
 
@@ -280,14 +292,14 @@ class BackupListenerTest {
             backups.createBackupAsync(target, "DEATH");
             try {
                 assertThat(inserting.await(5, TimeUnit.SECONDS)).isTrue();
-                click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+                steps.hit("row-"); steps.hit("delete-"); steps.answer(true);
                 assertThat(deleting).isNotDone();
             } finally {
                 release.countDown();
             }
             StorageFault.awaitWrites(backups);
             assertThat(deleting).isCompletedWithValue(writer.join());
-            time.advanceTicks(2);
+            steps.settle();
             assertReply(viewer, "deleted");
             assertThat(backups.getBackup(old.getId())).isNull();
         }
@@ -302,7 +314,7 @@ class BackupListenerTest {
         if (stale) {
             assertThat(backups.deleteBackup(row)).isTrue();
         }
-        click(0, ClickType.RIGHT, InventoryAction.PICKUP_HALF);
+        steps.hit("row-"); steps.hit("delete-"); steps.answer(true);
         StorageFault.awaitWrites(backups);
         time.advanceTicks(2);
         assertReply(viewer, stale ? "not_found" : "deleted");
@@ -312,8 +324,7 @@ class BackupListenerTest {
     }
 
     private void assertEmptyFirstSlot() {
-        ItemStack first = viewer.getOpenInventory().getTopInventory().getItem(0);
-        assertThat(first == null || first.isEmpty()).isTrue();
+        assertThat(steps.keys()).noneMatch(k -> k.startsWith("row-"));
     }
 
     private BackupMetadata save() {
@@ -321,10 +332,9 @@ class BackupListenerTest {
         return backups.createBackup(target, "MANUAL");
     }
 
-    private GridSession open() {
-        var session = browser.open(viewer, target.getUniqueId(), target.getName());
-        time.advanceTicks(1);
-        return session;
+    private void open() {
+        browser.open(viewer, target.getUniqueId(), target.getName());
+        steps.settle();
     }
 
     private InventoryClickEvent click(int slot, ClickType type, InventoryAction action) {
