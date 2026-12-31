@@ -5,6 +5,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+- Preview all 36 inventory slots in a read-only grid with the hotbar at the bottom. The standard dialog lists nine stacks per page. Item hints retain translations and custom colors and show up to ten container stacks and twenty lore lines. Hints use native potion and book details and report omitted lines. Tabs and pages recheck access before showing the same snapshot. Unreadable and uncaptured sections have distinct messages. Standard restore warnings use white text.
+- 备份预览面板一次显示 36 格，快捷栏在底部。普通对话框每页九组物品。悬停提示保留物品译名和自定义颜色，最多列出 10 样容器物品和 20 行描述。药水和成书使用原版提示，省略的行数会显示出来。切换页签和翻页时重新检查权限并沿用已打开的备份内容。未备份和读取失败会分别提示。普通对话框中的恢复警告改用白字。
+
 ## [5.0.0] - 2026-12-31
 
 Requires UltiTools-API 7.15.0 or later. Stop the server, back up your settings and data, replace both the UltiTools and UltiBackup JARs, then start the server. Keep your 4.0.2 settings and existing backups as they are. If you are upgrading from before 4.0.0, start with the 4.0.0 upgrade notes. Review the 4.0.1 changes and the 4.0.2 restore permissions if you skipped those releases.

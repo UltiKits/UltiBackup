@@ -20,6 +20,11 @@ public record DialogSteps(TestDialogs pages, TestTime time, Player viewer) {
             .targets().stream().filter(t -> t.clickable() && t.key() != null).map(t -> t.key()).toList();
     }
 
+    public List<String> hints() {
+        return pages.layout(viewer).orElseThrow().targets().stream().filter(t -> !t.clickable())
+            .map(t -> t.hint()).toList();
+    }
+
     public void hit(String prefix) {
         pages.clickKey(viewer, keys().stream().filter(k -> k.startsWith(prefix)).findFirst()
             .orElseThrow(() -> new AssertionError(keys())));

@@ -89,7 +89,7 @@ public class BackupGUI {
             origin = viewer.getWorld();
         }
 
-        // Only canvas text needs flattening. Tooltips and plain dialogs retain the original.
+        // Shared chat labels carry colors. Use neutral text on canvas and plain dialog surfaces.
         Text panel(Text value) {
             String plain = PlainTextComponentSerializer.plainText().serialize(messages.render(value, viewer));
             return Text.plain(clean(plain));
@@ -144,13 +144,13 @@ public class BackupGUI {
             var count = single ? message("backup.gui.count_one", amount) : message("backup.gui.count", amount);
             var status = s.status == null ? count : s.status;
             var visible = s.rows.stream().skip((long) (s.page - 1) * ITEMS_PER_PAGE).limit(ITEMS_PER_PAGE).toList();
-            var plain = Choice.<Action>builder(title).theme(Theme.DARK).columns(2).addBody(status);
+            var plain = Choice.<Action>builder(title).theme(Theme.DARK).columns(2).addBody(panel(status));
             if (pages(s.rows) > 1) plain.addBody(message("backup.gui.page_indicator", Arg.number("current", s.page),
                     Arg.number("total", pages(s.rows))));
             if (visible.isEmpty()) plain.addBody(message("backup.gui.empty"));
             for (var backup : visible) {
                 plain.option(ChoiceOption.<Action>builder(new Select(backup), Text.plain(backup.getFormattedTime()))
-                    .detail(reason(backup)).build());
+                    .detail(panel(reason(backup))).build());
             }
             if (s.page > 1) plain.option(new Page(s.page - 1), message("backup.gui.previous_page"));
             if (s.page < pages(s.rows)) plain.option(new Page(s.page + 1), message("backup.gui.next_page"));
@@ -201,7 +201,7 @@ public class BackupGUI {
             String id = backup.getId();
             Text world = message("backup.gui.world", Arg.text("world", worldOf(messages, backup)));
             String position = String.format("%.1f, %.1f, %.1f", backup.getLocationX(), backup.getLocationY(), backup.getLocationZ());
-            var info = List.of(message("backup.gui.reason", Arg.text("reason", reason(backup))),
+            var info = List.of(message("backup.gui.reason", Arg.text("reason", panel(reason(backup)))),
                 world, message("backup.gui.location", Arg.string("location", position)),
                 message("backup.gui.level", Arg.number("level", backup.getExpLevel())));
             var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK).body(info)
@@ -260,7 +260,7 @@ public class BackupGUI {
                         && confirmation.available(viewer, s.prompt.target, s.row)) {
                     if (!confirmation.consume(s.prompt.ticket)) return refresh(s, message("backup.message.not_found"));
                     Text status = confirmation.restore(viewer, s.prompt.target, s.row, s.prompt.world, s.prompt.force);
-                    if (status != null) ui.show(viewer, Notice.builder(confirmation.summary(s.row)).theme(Theme.DARK).addBody(status).build());
+                    if (status != null) ui.show(viewer, Notice.builder(confirmation.summary(s.row)).theme(Theme.DARK).addBody(panel(status)).build());
                 }
                 return completedFuture(UiPage.end());
             }, scheduler.entity(viewer));

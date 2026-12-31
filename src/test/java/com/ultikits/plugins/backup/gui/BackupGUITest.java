@@ -116,7 +116,7 @@ class BackupGUITest {
     }
 
     // Expand every canvas layer and resolve labels for the player. This measures the layout, not the wire packet.
-    private Object tree(Node<?> node, BuildScope scope, int width, int height) {
+    static Object tree(Node<?> node, BuildScope scope, int width, int height) {
         return switch (node) {
             case UiComponent<?> component -> tree(component.build(scope), scope, width, height);
             case Node.Stack<?> stack -> {

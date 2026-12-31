@@ -91,7 +91,7 @@ rather than an error:
 
 **GUI page classes are not found by grepping for an annotation at all** — none of this
 repository's three GUI page classes carries a page-marking annotation; they are identified
-structurally (using the framework's `UiService` to show a `UiPage`, `Grid` or `Layout`) under the module's own `gui`
+structurally (using the framework's `UiService` to show a `UiPage` or `Layout`) under the module's own `gui`
 package. The counting command for this Kind, applied here as `## GUI` section's own
 reconciliation note:
 
@@ -111,7 +111,7 @@ confirmed by reading all three files directly. The ninth command row is the gene
 node, which calls `BackupCommand#handleHelp` without its own `@CmdMapping`.
 
 **Reconciliation note — event Kind (2 handler methods, 3 rows):** `BackupListener` handles only
-death and quit. The framework dispatches the `Grid` clicks and drives `ultibackup.lifecycle.reload`
+death and quit. The framework dispatches dialog actions and drives `ultibackup.lifecycle.reload`
 through `/ul reload`; neither requires an inventory listener or reload event handler in this module.
 
 ## Backup and Restore Commands
@@ -163,11 +163,11 @@ Conventions' own reconciliation note for this Kind). The GUI coverage exclusion 
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.gui.backup-browser | A two-column dialog lists eight backups per page, newest first, with plain choices when the panel pack is unavailable. The panel shows the full date and time, with age beside the date or in a tooltip. An empty list displays an hourglass and a create action. Select a timestamp for reason, world (or `not recorded`), coordinates and level. Restore and delete pages show the owner, timestamp and consequences with Cancel first. Back keeps the page. Preview opens a read-only chest. Restore appears only with restore access and requires confirmation. Delete checks `ultibackup.delete` or `ultibackup.admin` before and after confirmation. Deletion queues behind previous writes and removes the row before its file. An absent row reports `Backup not found!`. Create New Backup shares the permission and 30 second cooldown of `/backup create` for self and requires admin for another player. The server captures the snapshot and writes asynchronously. The open list refreshes with the result, including on first creation. | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
-| ultibackup.gui.backup-preview | Read-only Grid with inventory, armor+offhand and ender-chest tabs. Preview items cannot be taken or used to change the backup; Close only closes the inventory | gui | Select Preview on the details page in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#open |
+| ultibackup.gui.backup-browser | A two-column dialog lists eight backups per page, newest first, with plain choices when the panel pack is unavailable. The panel shows the full date and time, with age beside the date or in a tooltip. An empty list displays an hourglass and a create action. Select a timestamp for reason, world (or `not recorded`), coordinates and level. Restore and delete pages show the owner, timestamp and consequences with Cancel first. Back keeps the page. Preview opens a read-only dialog. Restore appears only with restore access and requires confirmation. Delete checks `ultibackup.delete` or `ultibackup.admin` before and after confirmation. Deletion queues behind previous writes and removes the row before its file. An absent row reports `Backup not found!`. Create New Backup shares the permission and 30 second cooldown of `/backup create` for self and requires admin for another player. The server captures the snapshot and writes asynchronously. The open list refreshes with the result, including on first creation. | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
+| ultibackup.gui.backup-preview | Read-only panel or plain dialog with inventory, armor plus off-hand and ender chest tabs. The panel shows 36 inventory slots with the hotbar at the bottom. Hover over an icon for item details. The plain list shows up to nine stacks per page. Tooltips preserve client translations and custom colors. Shulker boxes and bundles show up to ten stacks and the remaining count. Hints report omitted lines after twenty lore lines or forty tooltip lines. Empty, unreadable and uncaptured sections have distinct messages. Each navigation rechecks access and the backup record before showing the snapshot loaded on open. Closing ends the preview | gui | Select Preview on the details page in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#open |
 | ultibackup.gui.force-restore-confirm | A confirmation page follows Restore or opens from a command. It shows the backup time, player and replacement scope (inventory plus saved and enabled armor/off-hand, ender chest and experience). Only the explicit restore action proceeds. Cancel comes first in the panel and the plain dialog. Cancel sends a cancellation message. Interruption, disconnect and timeout after ten minutes leave the player unchanged. Only a failed checksum check adds a corruption warning. Cross-world restores show both worlds. The panel offers `Restore across worlds` for an intact backup and `Force restore` with a checksum warning for a damaged one. The plain dialog retains `Restore across worlds` for both. If, when Confirm is clicked, the viewer may no longer restore, or the target has changed world, left or rejoined, nothing is restored and the viewer is told why. Forced confirmation allows a checksum mismatch and still validates the data to be applied. Invalid or incomplete file structure is refused as a load failure. If a part that is not empty cannot be decoded (including out-of-range slots) or the experience values to apply are invalid, the restore fails without changing any part of the player state (`UltiKits/UltiBackup#21`). Cancel does not restore anything | gui | `/backup restore <number> force`, or select Restore in the browser. For a holder of `ultibackup.admin`, also `/backup restore <number>` for a backup from another world. In the same world, plain `/backup restore <number>` only reports that a checksum failed | n/a | n/a | player | detailed | ForceRestoreConfirmPage#open, BackupService#checkRestore, BackupContent#restoreToPlayer |
 
-Only the preview uses inventory gestures. Players may rearrange their own lower inventory without taking preview items.
+The preview has no transferable slots, restore action or delete action.
 
 ## Auto-Backup Triggers
 
@@ -224,7 +224,7 @@ these `@ConfigEntry` field defaults the first time the module boots, with no pac
 resource to diff against.
 
 **The six `backup.reason.*` language keys are not configuration.** They label a backup's stored
-reason in `/backup list`, the backup browser's lore and the backup preview's info panel, in the
+reason in `/backup list`, the backup details and the backup preview's info panel, in the
 server's `language` (`BackupMetadata#getReasonKey`, `#getReasonDisplay`). They are called out here
 because every config row above documents inclusion toggles that feed backup CONTENT, and this is the
 one place a reader might expect the reason label to be config-adjacent and find it is not. Before
