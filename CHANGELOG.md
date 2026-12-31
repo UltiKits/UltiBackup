@@ -5,6 +5,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+- Preview backups in a read-only panel or standard dialog. Tabs and pages recheck access. Standard restore warnings use white text.
+- 备份预览改用只读面板或普通对话框。切换页签和翻页时重新检查权限。普通对话框中的恢复警告改用白字。
+
 ## [5.0.0] - 2026-12-31
 
 Requires UltiTools-API 7.15.0 or later. Stop the server, back up your settings and data, replace both the UltiTools and UltiBackup JARs, then start the server. Keep your 4.0.2 settings and existing backups as they are. If you are upgrading from before 4.0.0, start with the 4.0.0 upgrade notes. Review the 4.0.1 changes and the 4.0.2 restore permissions if you skipped those releases.

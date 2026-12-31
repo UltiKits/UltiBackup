@@ -21,11 +21,7 @@ import com.ultikits.ultitools.text.Messages;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,24 +126,19 @@ class BackupMenusTest {
     void opensReadOnlyPreviewAndTabsKeepOriginalSlots() {
         steps.hit("row-");
         steps.hit("preview-");
+        assertThat(steps.keys()).contains("tab-ARMOR");
         time.advanceTicks(2);
-        assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
-        assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
-        assertThat(click(0, ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY).isCancelled()).isTrue();
-        assertThat(click(0, ClickType.NUMBER_KEY, InventoryAction.HOTBAR_SWAP).isCancelled()).isTrue();
-        time.advanceTicks(2);
+        assertThat(steps.pages().layout(owner).orElseThrow().lines()).contains("01 · 3 × diamond");
+        assertThat(steps.keys()).containsExactly("tab-INVENTORY", "tab-ARMOR", "tab-ENDER_CHEST");
+        steps.hit("tab-ARMOR");
+        assertThat(steps.pages().layout(owner).orElseThrow().lines()).contains("04 · 1 × iron helmet", "Off-hand · 1 × shield");
+        steps.hit("tab-ENDER_CHEST");
+        assertThat(steps.pages().layout(owner).orElseThrow().lines()).contains("03 · 7 × emerald");
+        steps.pages().close(owner);
+        steps.settle();
+        assertThat(steps.pages().current(owner)).isEmpty();
         assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIRT, 6));
         assertThat(owner.getItemOnCursor().getType().isAir()).isTrue();
-
-        click(46, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        time.advanceTicks(2);
-        assertThat(top().getItem(3)).isEqualTo(new ItemStack(Material.IRON_HELMET));
-        assertThat(top().getItem(44)).isEqualTo(new ItemStack(Material.SHIELD));
-        click(47, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        time.advanceTicks(2);
-        assertThat(top().getItem(2)).isEqualTo(new ItemStack(Material.EMERALD, 7));
-        click(53, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        time.advanceTicks(2);
         assertThat(owner.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
     }
 
@@ -541,14 +532,4 @@ class BackupMenusTest {
         assertThat(backups.getBackup(saved.getId())).isEqualTo(saved);
     }
 
-    private Inventory top() {
-        return owner.getOpenInventory().getTopInventory();
-    }
-
-    private InventoryClickEvent click(int slot, ClickType type, InventoryAction action) {
-        var event = new InventoryClickEvent(owner.getOpenInventory(), InventoryType.SlotType.CONTAINER,
-            slot, type, action, type == ClickType.NUMBER_KEY ? 0 : -1);
-        Bukkit.getPluginManager().callEvent(event);
-        return event;
-    }
 }

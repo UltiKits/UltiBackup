@@ -7,17 +7,11 @@ import com.ultikits.plugins.backup.commands.BackupCommand;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.gui.BackupGUI;
-import com.ultikits.plugins.backup.gui.BackupPreviewGUI;
-import com.ultikits.plugins.backup.gui.ForceRestoreConfirmPage;
 import com.ultikits.ultitools.annotations.Autowired;
-import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Messages;
-import com.ultikits.ultitools.ui.GridSession;
-import com.ultikits.ultitools.ui.GridSlot;
-import com.ultikits.ultitools.ui.UiService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -35,15 +29,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -71,12 +61,8 @@ class RestoreAccessTest {
     @Autowired private UltiBackup module;
     @Autowired private BackupService backups;
     @Autowired private BackupGUI browser;
-    @Autowired private BackupPreviewGUI preview;
-    @Autowired private ForceRestoreConfirmPage confirmation;
     @Autowired private BackupCommand command;
-    @Autowired private UiService ui;
     @Autowired private Messages messages;
-    private final Map<UUID, GridSession> shown = new HashMap<>();
     private final List<PlayerMock> online = new ArrayList<>();
     private ServerMock server;
     private Plugin framework;
@@ -87,15 +73,7 @@ class RestoreAccessTest {
     private BackupMetadata saved;
 
     @BeforeEach
-    void setUp(ServerMock mockServer, TestDialogs pages) throws ReflectiveOperationException {
-        setUi((UiService) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {UiService.class},
-            (proxy, method, args) -> {
-                Object result = method.invoke(ui, args);
-                if (result instanceof GridSession session) {
-                    shown.put(session.viewer().getUniqueId(), session);
-                }
-                return result;
-            }));
+    void setUp(ServerMock mockServer, TestDialogs pages) {
         dialogs = pages;
         server = mockServer;
         framework = Bukkit.getPluginManager().getPlugin("UltiTools");
@@ -109,8 +87,7 @@ class RestoreAccessTest {
     }
 
     @AfterEach
-    void disconnect() throws ReflectiveOperationException {
-        setUi(ui);
+    void disconnect() {
         online.forEach(PlayerMock::disconnect);
     }
 
@@ -397,7 +374,7 @@ class RestoreAccessTest {
         openMenu(player, player);
         assertThat(dialogs.layout(player).orElseThrow().lines()).contains("World", "not recorded");
         steps.hit("preview-");
-        assertThat(lore(player, 49)).contains("World: not recorded");
+        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("World: not recorded");
     }
 
     @Test
@@ -567,25 +544,6 @@ class RestoreAccessTest {
 
     private List<String> body(PlayerMock viewer) {
         return dialogs.current(viewer).orElseThrow().body();
-    }
-
-    private List<String> lore(PlayerMock viewer, int slot) {
-        return icon(viewer, slot).lore().stream().map(line -> plain(messages.render(line, viewer))).toList();
-    }
-
-    /** From the page last shown: MockBukkit drops names and lore when an item is put into an inventory. */
-    private ItemSpec icon(PlayerMock viewer, int slot) {
-        GridSession session = shown.get(viewer.getUniqueId());
-        assertThat(session.isOpen()).isTrue();
-        return session.current().item(GridSlot.ofIndex(slot)).orElseThrow().icon();
-    }
-
-    private void setUi(UiService replacement) throws ReflectiveOperationException {
-        for (Object page : new Object[] {browser, preview, confirmation}) {
-            var field = page.getClass().getDeclaredField("ui");
-            field.setAccessible(true);
-            field.set(page, replacement);
-        }
     }
 
     private String plain(Component component) {

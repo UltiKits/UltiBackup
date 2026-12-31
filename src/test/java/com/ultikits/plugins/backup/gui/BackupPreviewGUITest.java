@@ -8,7 +8,6 @@ import com.ultikits.plugins.backup.entity.BackupMetadata;
 import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.plugins.backup.text.ConsoleText;
 import com.ultikits.ultitools.annotations.Autowired;
-import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.text.MessageAssertions;
@@ -16,17 +15,10 @@ import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.GridSession;
-import com.ultikits.ultitools.ui.GridSlot;
-import io.papermc.paper.datacomponent.DataComponentTypes;
-import net.kyori.adventure.text.format.TextDecoration;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,104 +41,58 @@ class BackupPreviewGUITest {
     @Autowired private BackupService backups;
     @Autowired private BackupPreviewGUI preview;
     @Autowired private Messages messages;
-    @Autowired private ItemRenderer renderer;
+
     private ServerMock server;
     private PlayerMock viewer;
     private TestTime time;
-    private GridSession session;
+    private UiSession<Ack> session;
+    private DialogSteps steps;
 
     @BeforeEach
-    void setUp(ServerMock mockServer) {
+    void setUp(ServerMock mockServer, TestDialogs pages) {
         server = mockServer;
         viewer = server.addPlayer("Viewer");
         viewer.setLocale(Locale.ENGLISH);
         time = new TestTime(server);
+        viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.use", true);
+        steps = new DialogSteps(pages, time, viewer);
         while (viewer.nextComponentMessage() != null) {
             continue;
         }
     }
 
-    @Test
-    void createsSixRowInventory() {
-        open(populatedBackup());
-        assertThat(top().getSize()).isEqualTo(54);
+    private java.util.List<String> lines() {
+        return steps.pages().layout(viewer).orElseThrow().lines();
     }
 
     @Test
-    void exposesViewer() {
-        open(populatedBackup());
-        assertThat(session.viewer()).isSameAs(viewer);
-    }
-
-    @Test
-    void showsMetadataForThisBackup() {
-        BackupMetadata backup = populatedBackup();
-        open(backup);
-        assertThat(session.current().title()).isEqualTo(Text.of(
-            messages.key("backup.preview.title"), Arg.string("time", backup.getFormattedTime())));
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {45, 46, 47})
-    void tabSlotsSelectTheCorrespondingSection(int slot) {
-        open(populatedBackup());
-        click(slot);
-        assertSection(slot);
-    }
-
-    @Test
-    void closeButton() {
-        open(populatedBackup());
-        click(53);
+    void pagesKeepSeparateStacksAndRecheckAdmin() {
+        var owner = server.addPlayer("Owner");
+        for (int i = 0; i < 6; i++) owner.getInventory().setItem(i, new ItemStack(Material.STONE, i + 1));
+        var permission = viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.admin", true);
+        open(backups.createBackup(owner, "MANUAL"));
+        assertThat(lines()).contains("01 · 1 × stone", "04 · 4 × stone").doesNotContain("05 · 5 × stone");
+        steps.hit("pager.NEXT");
+        assertThat(lines()).contains("05 · 5 × stone", "06 · 6 × stone");
+        permission.setPermission("ultibackup.admin", false);
+        steps.hit("pager.PREVIOUS");
         assertThat(session.isOpen()).isFalse();
-        assertThat(viewer.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {0, 10, 44, 48, 52})
-    void otherSlotsDoNotSwitchTabsOrTransferItems(int slot) {
-        open(populatedBackup());
-        var previous = session.current();
-        assertThat(click(slot).isCancelled()).isTrue();
-        assertThat(session.current()).isSameAs(previous);
-        assertSection(45);
-        assertThat(viewer.getItemOnCursor().getType().isAir()).isTrue();
-    }
-
-    @ParameterizedTest
-    @CsvSource({"45,46", "45,47", "46,45", "46,47", "47,45", "47,46"})
-    void switchBetweenEachPairOfTabs(int source, int destination) {
-        open(populatedBackup());
-        click(source);
-        assertSection(source);
-        click(destination);
-        assertSection(destination);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {45, 46, 47})
-    void selectingActiveTabKeepsItsContents(int slot) {
-        open(populatedBackup());
-        click(slot);
-        click(48);
-        click(slot);
-        assertSection(slot);
-        assertThat(session.isOpen()).isTrue();
+    @Test
+    void emptyTabsAndRepeatedSelection() {
+        open(backups.createBackup(viewer, "MANUAL"));
+        for (String tab : java.util.List.of("ARMOR", "ARMOR", "ENDER_CHEST", "INVENTORY")) {
+            steps.hit("tab-" + tab);
+            assertThat(lines()).contains("No items");
+        }
     }
 
     @Test
     void nullContentDoesNotOpenAndSendsError() {
-        assertThat(preview.open(viewer, BackupMetadata.builder().build())).isNull();
+        assertThat(preview.open(viewer, BackupMetadata.builder().playerUuid(viewer.getUniqueId().toString()).build())).isNull();
         time.advanceTicks(1);
-        assertThat(viewer.getOpenInventory().getType()).isEqualTo(InventoryType.CRAFTING);
         new MessageAssertions(messages).assertMessage(viewer, messages.key("backup.message.load_failed"));
-    }
-
-    @Test
-    void successfulOpenShowsDecodedItems() {
-        open(populatedBackup());
-        assertThat(session.isOpen()).isTrue();
-        assertSection(45);
     }
 
     @Test
@@ -160,7 +106,7 @@ class BackupPreviewGUITest {
             assertThat(log.records(Level.WARNING).getFirst().getThrown())
                 .isInstanceOf(BackupContent.UnreadablePartException.class);
             assertThat(session.isOpen()).isTrue();
-            assertDisplayEmpty();
+            assertThat(lines()).contains("No items");
         }
     }
 
@@ -170,40 +116,82 @@ class BackupPreviewGUITest {
             .offhandItem("").enderchestContents("").build());
         try (var log = new BackupTestLog()) {
             open(row);
-            assertDisplayEmpty();
+            assertThat(lines()).contains("No items");
             assertThat(log.messages(Level.WARNING)).isEmpty();
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {45, 46, 47})
-    void absentContentsShowEmptyWithoutFailing(int slot) throws Exception {
-        open(fixture(BackupContent.builder().build()));
-        click(slot);
-        assertThat(session.isOpen()).isTrue();
-        assertDisplayEmpty();
     }
 
     @ParameterizedTest
     @CsvSource({"false, Level: not backed up", "true, Level: 17"})
     void experienceLineDistinguishesMissingFromCaptured(boolean captured, String label) throws Exception {
         open(fixture(BackupContent.builder().experienceCaptured(captured).expLevel(17).build()));
-        var info = session.current().item(GridSlot.ofIndex(49)).orElseThrow().icon();
-        var shown = renderer.render(info, viewer).getData(DataComponentTypes.LORE).lines().get(2);
-        Text expected = captured ? Text.of(messages.key("backup.preview.info_level"), Arg.number("level", 17))
-            : Text.of(messages.key("backup.preview.info_level_not_saved"));
-        assertThat(shown).isEqualTo(messages.render(expected, viewer).decoration(TextDecoration.ITALIC, false));
-        assertThat(PlainTextComponentSerializer.plainText().serialize(shown)).isEqualTo(label);
+        assertThat(lines()).contains(label);
     }
 
-    private BackupMetadata populatedBackup() {
-        viewer.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
-        viewer.getInventory().setHelmet(new ItemStack(Material.IRON_HELMET));
-        viewer.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
-        viewer.getEnderChest().setItem(2, new ItemStack(Material.EMERALD, 7));
-        BackupMetadata metadata = backups.createBackup(viewer, "MANUAL");
-        viewer.getInventory().clear();
-        return metadata;
+    @Test
+    void namedToolAndStoredBookEnchantments() {
+        var sword = new ItemStack(Material.DIAMOND_SWORD);
+        var meta = (org.bukkit.inventory.meta.Damageable) sword.getItemMeta();
+        meta.displayName(net.kyori.adventure.text.Component.text("My <red> sword").clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/backup")));
+        meta.setDamage(10);
+        meta.addEnchant(org.bukkit.enchantments.Enchantment.SHARPNESS, 3, true);
+        meta.lore(java.util.List.of(net.kyori.adventure.text.Component.text("Line two")));
+        sword.setItemMeta(meta);
+        var text = preview.describe(viewer, sword, Text.plain("01"));
+        assertThat(PlainTextComponentSerializer.plainText().serialize(text)).contains("My <red> sword", "1551/1561", "Line two");
+        assertThat(text.children()).allMatch(child -> child.clickEvent() == null);
+        assertThat(text.children()).contains(org.bukkit.enchantments.Enchantment.SHARPNESS.displayName(3));
+        var book = new ItemStack(Material.ENCHANTED_BOOK);
+        var stored = (org.bukkit.inventory.meta.EnchantmentStorageMeta) book.getItemMeta();
+        stored.addStoredEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true);
+        stored.addStoredEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, true);
+        book.setItemMeta(stored);
+        assertThat(preview.describe(viewer, book, Text.plain("02")).children()).contains(
+            org.bukkit.enchantments.Enchantment.MENDING.displayName(1),
+            org.bukkit.enchantments.Enchantment.UNBREAKING.displayName(3));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void fullEnchantedShulkerPage(String language) throws Exception {
+        viewer.setLocale(Locale.forLanguageTag(language));
+        var box = new ItemStack(Material.SHULKER_BOX);
+        box.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING, 3);
+        for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, box.clone());
+        var row = backups.createBackup(viewer, "MANUAL");
+        var field = BackupPreviewGUI.class.getDeclaredField("ui");
+        field.setAccessible(true);
+        var original = (UiService) field.get(preview);
+        var captured = new java.util.concurrent.atomic.AtomicReference<Layout<?>>();
+        field.set(preview, java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{UiService.class},
+            (proxy, method, args) -> {
+                if (args[1] instanceof UiPage<?, ?> page) captured.set(first(page));
+                return method.invoke(original, args);
+            }));
+        try { open(row); } finally { field.set(preview, original); }
+        var layout = captured.get();
+        var scope = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, viewer.locale(), text -> messages.render(text, viewer));
+        var root = ((com.ultikits.ultitools.ui.layout.UiComponent<?>) layout.root()).build(scope);
+        String json = new com.google.gson.Gson().toJson(BackupGUITest.tree(root, scope, 288, 162));
+        int bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        System.out.println("Preview layout JSON " + language + " " + bytes);
+        assertThat(bytes).isLessThan(120 * 1024);
+        assertThat(json).contains("SHULKER_BOX", "04 · 1", "1 / 9");
+        var plain = (Choice<?>) layout.fallback();
+        assertThat(plain.title()).isEqualTo(Text.of(messages.key("backup.preview.title"), Arg.string("time", row.getFormattedTime())));
+        assertThat(plain.body().stream().map(scope::plain)).anyMatch(line -> line.contains("04 · 1"));
+        assertThat(plain.options()).hasSize(4);
+        var custom = net.kyori.adventure.text.Component.text("Archive",
+            net.kyori.adventure.text.format.NamedTextColor.GREEN);
+        var override = com.ultikits.ultitools.testkit.ui.TestLayout.scope(layout, viewer.locale(),
+            text -> text.equals(plain.title()) ? custom : messages.render(text, viewer));
+        assertThat(override.plain(layout.title())).isEqualTo(custom.content());
+        assertThat(com.ultikits.ultitools.testkit.ui.TestLayout.record(layout, override).lines()).contains("Archive", row.getFormattedTime());
+        assertThat(layout.title()).isEqualTo(plain.title());
+    }
+
+    private <S> Layout<?> first(UiPage<S, ?> page) {
+        return (Layout<?>) page.view(page.initial());
     }
 
     private BackupMetadata fixture(BackupContent content) throws Exception {
@@ -220,41 +208,7 @@ class BackupPreviewGUITest {
     private void open(BackupMetadata row) {
         session = preview.open(viewer, row);
         assertThat(session).isNotNull();
-        time.advanceTicks(1);
+        steps.settle();
     }
 
-    private void assertSection(int active) {
-        for (int slot : new int[]{45, 46, 47}) {
-            assertThat(top().getItem(slot).getType()).isEqualTo(slot == active
-                ? Material.LIME_STAINED_GLASS_PANE : Material.WHITE_STAINED_GLASS_PANE);
-        }
-        switch (active) {
-            case 45 -> assertThat(top().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
-            case 46 -> {
-                assertThat(top().getItem(3)).isEqualTo(new ItemStack(Material.IRON_HELMET));
-                assertThat(top().getItem(44)).isEqualTo(new ItemStack(Material.SHIELD));
-            }
-            case 47 -> assertThat(top().getItem(2)).isEqualTo(new ItemStack(Material.EMERALD, 7));
-            default -> throw new AssertionError(active);
-        }
-    }
-
-    private void assertDisplayEmpty() {
-        for (int slot = 0; slot < 45; slot++) {
-            assertThat(top().getItem(slot)).satisfiesAnyOf(item -> assertThat(item).isNull(),
-                item -> assertThat(item.getType().isAir()).isTrue());
-        }
-    }
-
-    private InventoryClickEvent click(int slot) {
-        var event = new InventoryClickEvent(viewer.getOpenInventory(), InventoryType.SlotType.CONTAINER,
-            slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        server.getPluginManager().callEvent(event);
-        time.advanceTicks(2);
-        return event;
-    }
-
-    private Inventory top() {
-        return viewer.getOpenInventory().getTopInventory();
-    }
 }
