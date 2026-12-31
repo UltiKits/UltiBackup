@@ -139,9 +139,9 @@ public class BackupGUI {
             if (s.prompt != null) return s.prompt.dialog;
             if (s.row != null) return detail(s.row);
             var title = message("backup.gui.title", Arg.string("player", name));
-            int totalBackups = s.rows.size();
-            var count = message(totalBackups == 1 ? "backup.gui.count_one" : "backup.gui.count",
-                Arg.number("count", totalBackups));
+            boolean single = s.rows.size() == 1;
+            var amount = Arg.number("count", s.rows.size());
+            var count = single ? message("backup.gui.count_one", amount) : message("backup.gui.count", amount);
             var status = s.status == null ? count : s.status;
             var visible = s.rows.stream().skip((long) (s.page - 1) * ITEMS_PER_PAGE).limit(ITEMS_PER_PAGE).toList();
             var plain = Choice.<Action>builder(title).theme(Theme.DARK).columns(2).addBody(status);
@@ -158,9 +158,11 @@ public class BackupGUI {
             return SnowPanel.page(panel(title), plain.build(), scope -> {
                 var p = new SnowPanel<Action>(scope, 288, visible.isEmpty() ? 117 : 162);
                 if (s.status != null) p.result(status);
-                else p.header(message("backup.panel.title"),
-                    message(totalBackups == 1 ? "backup.panel.count_one" : "backup.panel.count",
-                        Arg.string("player", name), Arg.number("count", totalBackups)));
+                else {
+                    var player = Arg.string("player", name);
+                    p.header(message("backup.panel.title"), single ? message("backup.panel.count_one", player, amount)
+                        : message("backup.panel.count", player, amount));
+                }
                 if (visible.isEmpty()) {
                     p.empty(message("backup.panel.empty"), message("backup.panel.save"));
                     p.button(68, 152, message("backup.gui.create_new"), Kind.PRIMARY, "create", Button.CREATE, status);
