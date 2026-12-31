@@ -212,7 +212,7 @@ class BackupCommandTest {
             Thread.sleep(10);
         }
         assertThat(dialogs.openFor(player)).isTrue();
-        assertThat(dialogs.dialog().yes()).isEqualTo(Text.of(messages.key("backup.confirm.button_confirm")));
+        assertThat(dialogs.dialog().options().getLast().label()).isEqualTo(Text.of(messages.key("backup.confirm.button_confirm")));
         assertThat(dialogs.dialog().body().contains(Text.of(messages.key("backup.confirm.warning_title"))))
             .isEqualTo(tampered);
         assertThat(player.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));

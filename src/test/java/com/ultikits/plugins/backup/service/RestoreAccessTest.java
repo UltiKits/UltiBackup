@@ -62,7 +62,6 @@ class RestoreAccessTest {
     private static final String RESTORED = "✔ Backup restored successfully!";
     private static final String FORCED = "Backup force-restored! Checksum passed.";
     private static final String FORCED_DAMAGED = "⚠ Backup force-restored despite a failed checksum!";
-    private static final String CONFIRM = "Confirm Force Restore";
 
     /** The four ways to restore. The confirmation page is reached from the menu, for a damaged backup. */
     enum Entry { COMMAND, FORCE_COMMAND, MENU, CONFIRM_PAGE }
@@ -152,8 +151,8 @@ class RestoreAccessTest {
             answer(true);
         }
         if (entry == Entry.FORCE_COMMAND || entry == Entry.CONFIRM_PAGE) {
-            assertThat(title(player)).isEqualTo("⚠ Confirm Force Restore");
-            assertThat(dialogs.current(player).orElseThrow().buttons()).contains(CONFIRM);
+            assertThat(title(player)).isEqualTo("Force restore?");
+            assertThat(body(player)).endsWith("Cancel", "Force restore");
             assertThat(String.join("\n", body(player))).doesNotContain("World");
             assertUnchanged(player);
             drain(player);
@@ -246,12 +245,11 @@ class RestoreAccessTest {
         madeIn("mine");
         damage();
         start(entry);
-        assertThat(title(player)).isEqualTo("⚠ Cross-world restore");
+        assertThat(title(player)).isEqualTo("Force restore?");
         assertThat(replies(player)).isEmpty();
-        assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Restore across worlds");
-        assertThat(body(player)).startsWith("Owner · " + saved.getFormattedTime(), "Warning: Backup Corrupted");
-        assertThat(body(player)).contains("Checksum verification failed for this backup",
-            "  Backup made in world: mine", "  Restoring into world: home");
+        assertThat(body(player)).containsSubsequence("Owner", saved.getFormattedTime(),
+            "Corrupt backup. Checksum failed. You may lose items.", "Cross-world", "mine", "home")
+            .endsWith("Cancel", "Force restore");
         assertUnchanged(player);
 
         answer(true);
@@ -547,7 +545,9 @@ class RestoreAccessTest {
     }
 
     private boolean confirmationOpen(PlayerMock viewer) {
-        return dialogs.current(viewer).isPresent() && dialogs.layout(viewer).isEmpty();
+        return dialogs.current(viewer).isPresent() && dialogs.layout(viewer)
+            .map(layout -> layout.targets().stream().anyMatch(t -> t.key() != null && t.key().startsWith("force-")))
+            .orElse(true);
     }
 
     private void assertNoConfirmation(PlayerMock viewer) {

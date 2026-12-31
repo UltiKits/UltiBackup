@@ -1,0 +1,144 @@
+package com.ultikits.plugins.backup.gui;
+
+import com.ultikits.plugins.backup.entity.BackupMetadata;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.ui.*;
+import com.ultikits.ultitools.ui.layout.*;
+import org.bukkit.Material;
+
+import static com.ultikits.ultitools.ui.layout.FontSize.*;
+
+/** Coordinates are panel pixels. Text baselines share the nine-pixel grid. */
+final class SnowPanel<A> {
+    static final int INK = 0x151929, CARD = 0x252c41, WHITE = 0xfff9ee, MUTED = 0xc0c9df,
+        ICE = 0x9edaff, GOLD = 0xffdb87, RED = 0xffa39b;
+    private static final Node<?> LANDSCAPE = landscape();
+    final Canvas.Builder<A> canvas;
+    final BuildScope scope;
+
+    SnowPanel(BuildScope scope, int width, int height) {
+        this.scope = scope;
+        canvas = Canvas.builder(width, height);
+    }
+
+    static <A> Layout<A> page(Text title, Choice<A> plain, UiComponent<A> drawing) {
+        return Layout.<A>builder(title).theme(Theme.DARK).noTitle()
+            .style(LayoutPart.PLATE, (style, state) -> style.fill(INK).border(0x57647d))
+            .fallback(plain).root(drawing).build();
+    }
+
+    void rect(int x, int y, int w, int h, int color) {
+        canvas.at(x, y, Shape.rectangle().width(w).height(h).fill(color).build());
+    }
+
+    void tile(int x, int y, int w, int h, int color) {
+        canvas.at(x, y, Shape.rectangle().width(w).height(h).radius(1).fill(color).build());
+    }
+
+    void label(int x, int y, Text text, FontSize size, int color, boolean bold) {
+        canvas.at(x, y, Node.<A>text(text).size(size).color(color).bold(bold));
+    }
+
+    void right(int edge, int y, Text text, FontSize size, int color, boolean bold) {
+        label(edge - scope.width(text, size, bold), y, text, size, color, bold);
+    }
+
+    @SuppressWarnings("unchecked") // Immutable decoration has no actions.
+    void header(Text title, Text info) {
+        tile(0, 0, 288, 26, 0x223b59);
+        FontSize size = scope.width(info, BODY, false) + scope.width(title, TITLE, true) > 250 ? SMALL : BODY;
+        int end = 281 - scope.width(info, size, false);
+        if (end >= 185 && scope.width(title, TITLE, true) <= 80) {
+            canvas.at(108, 0, (Node<A>) LANDSCAPE);
+        }
+        rect(1, 25, 286, 1, ICE);
+        rect(1, 24, 38, 1, ICE);
+        canvas.at(6, 5, Node.icon(UiIcon.item(Material.EXPERIENCE_BOTTLE), 16));
+        label(27, 9, title, TITLE, WHITE, true);
+        label(end, 9, info, size, ICE, false);
+    }
+
+    enum Kind { CREATE, CANCEL, FORCE }
+
+    void button(int x, int w, Text label, Kind kind, String key, A action, Text hint) {
+        var b = new SnowPanel<A>(scope, w, 18);
+        boolean primary = kind == Kind.CREATE;
+        boolean danger = kind == Kind.FORCE;
+        b.tile(0, 0, w, 18, 0x0d1120);
+        b.tile(0, 0, w, 16, primary ? ICE : danger ? 0x60333f : 0x38435c);
+        b.rect(2, 0, w - 4, 1, primary ? 0xbaffff : danger ? RED : 0x57647d);
+        b.rect(1, 15, w - 2, 1, primary ? 0x709bb5 : danger ? 0x44242d : 0x283041);
+        b.label((w - scope.width(label, BODY, primary)) / 2, 5, label, BODY,
+            primary ? INK : danger ? 0xffcbc4 : WHITE, primary);
+        canvas.at(x, 139, Node.target(label, action, b.canvas.build()).key(key).hint(hint));
+    }
+
+    void card(int index, int w, BackupMetadata row, Text reason, Text age, Text hint, A action) {
+        var c = new SnowPanel<A>(scope, w, 24);
+        boolean death = "DEATH".equalsIgnoreCase(row.getBackupReason());
+        int accent = death ? GOLD : ICE;
+        c.tile(0, 0, w, 24, death ? 0x433441 : CARD);
+        c.rect(7, 0, 1, 24, death ? GOLD : 0x637696);
+        c.rect(6, 7, 3, 3, accent);
+        c.rect(5, 8, 5, 1, accent);
+        c.rect(7, 6, 1, 5, accent);
+        String stamp = row.getFormattedTime();
+        int split = stamp.indexOf(' ');
+        Text date = Text.plain(stamp.substring(0, split));
+        c.label(16, 4, Text.plain(stamp.substring(split + 1)), MEDIUM, death ? GOLD : WHITE, true);
+        c.label(16, 13, date, SMALL, MUTED, false);
+        c.right(w - 7, 4, reason, BODY, death ? GOLD : MUTED, false);
+        if (scope.width(date, SMALL, false) + scope.width(age, SMALL, false) <= w - 27) {
+            c.right(w - 7, 13, age, SMALL, MUTED, false);
+        }
+        canvas.at(index % 2 * 146, 32 + index / 2 * 27,
+            Node.target(Text.plain(stamp), action, c.canvas.build()).key("row-" + row.getId()).hint(hint));
+    }
+
+    void arrow(int x, int y, boolean next, int color) {
+        int tail = x + (next ? 0 : 2);
+        rect(tail, y, 1, 2, color);
+        rect(tail, y + 3, 1, 2, color);
+        rect(x + 1, y + 1, 1, 3, color);
+        rect(x + (next ? 2 : 0), y + 2, 1, 1, color);
+    }
+
+    void pageKey(boolean next, Text label, A action) {
+        var b = new SnowPanel<A>(scope, 27, 16);
+        b.tile(0, 0, 27, 16, action == null ? CARD : 0x30394f);
+        b.arrow(12, 6, next, action == null ? 0xafbcd4 : ICE);
+        Node<A> button = b.canvas.build();
+        if (action != null) button = Node.target(label, action, button).key(next ? "pager.NEXT" : "pager.PREVIOUS");
+        canvas.at(next ? 261 : 182, 140, button);
+    }
+
+    private static Node<?> landscape() {
+        var p = new SnowPanel<Void>(null, 76, 25);
+        p.rect(5, 14, 66, 11, 0x34557a);
+        p.rect(11, 17, 54, 8, 0x6183a2);
+        p.rect(17, 20, 42, 5, 0xb0ddf1);
+        for (int i = 0; i < 7; i++) {
+            p.rect(3 + (i * 17 + 7) % 70, 2 + i * 7 % 16, i % 2 + 1, 1, i % 2 == 0 ? 0x6183a2 : ICE);
+        }
+        p.tile(36, 3, 8, 8, 0xffedba);
+        for (int i = 0; i < 2; i++) {
+            int x = 23 + i * 32, h = 12 + i * 2;
+            for (int k = h; k > 0; k -= 2) {
+                p.rect(x - k, 23 - h + k, 2 * k, 2, k > 4 ? 0x34557a : i == 0 ? 0xcae0f4 : 0xf6f4ff);
+            }
+        }
+        p.rect(44, 17, 13, 7, INK);
+        for (int j = 0; j < 4; j++) p.rect(42 + 2*j, 16 - j*2, 17 - 4*j, 2, INK);
+        p.rect(46, 19, 2, 3, 0xffdc81);
+        p.rect(53, 19, 2, 3, 0xffdc81);
+        p.rect(0, 23, 12, 2, INK);
+        p.rect(58, 23, 18, 2, INK);
+        int[] heights = {13, 18, 11, 8, 10, 16};
+        for (int i = 0; i < heights.length; i++) {
+            int x = i < 4 ? 5 + i * 5 : 65 + (i - 4) * 5, h = heights[i], step = (h - 3) / 3;
+            p.rect(x - 1, 25 - h, 2, h, INK);
+            for (int k = 1; k <= 3; k++) p.rect(x - k, 27 - h + (k - 1) * step, 2*k, step, INK);
+        }
+        return p.canvas.build();
+    }
+}

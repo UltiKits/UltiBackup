@@ -13,6 +13,12 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.UiIntent;
+import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.layout.Node;
+import static com.ultikits.ultitools.ui.layout.FontSize.*;
+import static com.ultikits.plugins.backup.gui.SnowPanel.*;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.UiSession;
@@ -147,7 +153,7 @@ public class ForceRestoreConfirmPage {
             Arg.string("time", row.getFormattedTime()));
     }
 
-    Confirm prompt(BackupMetadata row, String world, boolean verified, boolean force) {
+    UiIntent<Boolean> prompt(BackupMetadata row, String world, boolean verified, boolean force) {
         boolean otherWorld = !world.equals(row.getWorldName());
         Confirm.Builder dialog = Confirm.builder(otherWorld
             ? message("backup.confirm.title_other_world")
@@ -173,7 +179,62 @@ public class ForceRestoreConfirmPage {
             : force ? message("backup.confirm.button_confirm") : message("backup.gui.restore"))
             .no(message("backup.confirm.button_cancel"));
 
-        return dialog.build();
+        Confirm original = dialog.build();
+        if (!force || (verified && otherWorld)) return original;
+        var plain = Choice.<Boolean>builder(original.title()).theme(Theme.DARK).columns(2)
+            .cancel(message("backup.panel.leave"))
+            .summary(original.summary()).body(original.body()).option(false, original.no()).option(true, original.yes()).build();
+        return SnowPanel.page(message("backup.panel.force_title"), plain, scope -> {
+            var p = new SnowPanel<Boolean>(scope, 288, 162);
+            p.header(message("backup.panel.force_title"), Text.plain(row.getPlayerName()));
+            p.tile(0, 29, 288, 24, CARD);
+            p.tile(7, 32, 16, 16, 0x605264);
+            p.canvas.at(11, 36, Node.icon(UiIcon.head(UUID.fromString(row.getPlayerUuid())), 8));
+            boolean death = "DEATH".equalsIgnoreCase(row.getBackupReason());
+            p.label(28, 36, shortReason(row), BODY, death ? GOLD : WHITE, true);
+            p.right(279, 36, Text.plain(row.getFormattedTime()), MEDIUM, WHITE, true);
+            if (!verified) {
+                p.tile(0, 59, 288, 17, 0x4a2a38);
+                p.rect(9, 64, 2, 4, RED);
+                p.rect(9, 69, 2, 1, RED);
+                p.label(22, 63, message("backup.panel.warning"), BODY, RED, false);
+            }
+            if (otherWorld) {
+                Text from = clean(scope.plain(BackupGUI.worldOf(messages, row)));
+                Text to = clean(world);
+                if (scope.width(from, BODY, false) <= 48 && scope.width(to, BODY, false) <= 130) {
+                    p.label(6, 81, message("backup.panel.cross"), BODY, GOLD, false);
+                    p.label(83, 81, from, BODY, WHITE, false);
+                    p.arrow(136, 83, true, GOLD);
+                    p.label(149, 81, to, BODY, WHITE, false);
+                } else {
+                    p.label(6, 81, message("backup.confirm.world_from", Arg.text("world", from)), SMALL, GOLD, false);
+                    p.label(6, 90, message("backup.confirm.world_to", Arg.text("world", to)), SMALL, WHITE, false);
+                }
+            }
+            String[] lines = scope.plain(message("backup.confirm.replaces")).split("\\R");
+            for (int i = 0; i < lines.length; i++) {
+                p.label(6, i == 0 ? 99 : 108 + i * 9, Text.plain(lines[i]), BODY, i == 0 ? WHITE : MUTED, false);
+            }
+            p.button(0, 141, original.no(), Kind.CANCEL, "cancel-" + row.getId(), false, original.no());
+            p.button(147, 141, message("backup.panel.force"), Kind.FORCE, "force-" + row.getId(), true, original.summary());
+            return p.canvas.build();
+        });
+    }
+
+    private Text clean(String name) {
+        return Text.plain(name.replaceAll("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])", "").replaceAll("\\R", " "));
+    }
+
+    Text shortReason(BackupMetadata row) {
+        return switch (row.getReasonKey()) {
+            case "backup.reason.death" -> message("backup.panel.death");
+            case "backup.reason.quit" -> message("backup.panel.quit");
+            case "backup.reason.manual" -> message("backup.panel.manual");
+            case "backup.reason.admin" -> message("backup.panel.admin");
+            case "backup.reason.auto" -> message("backup.panel.auto");
+            default -> message("backup.reason.unknown");
+        };
     }
 
     Player allowedTarget(Player viewer, BackupMetadata row) {

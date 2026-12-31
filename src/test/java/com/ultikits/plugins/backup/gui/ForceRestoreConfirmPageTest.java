@@ -156,7 +156,7 @@ class ForceRestoreConfirmPageTest {
     @CsvSource({"true,button_confirm,Confirm Force Restore", "false,button_cancel,Cancel"})
     void buttonNames(boolean yes, String suffix, String label) {
         open(row);
-        var labelText = yes ? dialogs.dialog().yes() : dialogs.dialog().no();
+        var labelText = yes ? dialogs.dialog().options().getLast().label() : dialogs.dialog().options().getFirst().label();
         assertThat(labelText).isEqualTo(Text.of(messages.key("backup.confirm." + suffix)));
         assertThat(plain(messages.render(labelText, viewer))).isEqualTo(label);
     }

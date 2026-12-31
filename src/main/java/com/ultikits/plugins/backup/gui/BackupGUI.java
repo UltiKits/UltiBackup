@@ -56,7 +56,7 @@ public class BackupGUI {
     private record Page(int number) implements Action {}
     private record Select(BackupMetadata row) implements Action {}
     private enum Button implements Action { BACK, CREATE, PREVIEW, DELETE, RESTORE }
-    private record Prompt(Confirm dialog, ForceRestoreConfirmPage.Ticket ticket, Player target,
+    private record Prompt(UiIntent<Boolean> dialog, ForceRestoreConfirmPage.Ticket ticket, Player target,
                           String world, boolean force) {}
     private record State(List<BackupMetadata> rows, int page, BackupMetadata row, Prompt prompt, Text status) {
         State detail(BackupMetadata selected) { return new State(rows, page, selected, null, null); }
@@ -137,7 +137,6 @@ public class BackupGUI {
             var count = message("backup.gui.count", Arg.number("count", s.rows.size()));
             var status = s.status == null ? count : s.status;
             var visible = s.rows.stream().skip((long) (s.page - 1) * ITEMS_PER_PAGE).limit(ITEMS_PER_PAGE).toList();
-            var cards = visible.stream().map(this::card).toList();
             var plain = Choice.<Action>builder(title).theme(Theme.DARK).columns(2).addBody(status);
             if (pages(s.rows) > 1) plain.addBody(message("backup.gui.page_indicator", Arg.number("current", s.page),
                     Arg.number("total", pages(s.rows))));
@@ -149,27 +148,46 @@ public class BackupGUI {
             if (s.page > 1) plain.option(new Page(s.page - 1), message("backup.gui.previous_page"));
             if (s.page < pages(s.rows)) plain.option(new Page(s.page + 1), message("backup.gui.next_page"));
             plain.option(Button.CREATE, message("backup.gui.create_new"));
-            Node<Action> content = cards.isEmpty() ? EmptyState.<Action>builder(message("backup.gui.empty")).build()
-                : grid(2, 3, cards);
-            var create = Controls.<Action>button(message("backup.gui.create_new"), Button.CREATE, Tone.PRIMARY)
-                .key("create").hint(status);
-            return Layout.<Action>builder(panel(title)).theme(Theme.DARK).fallback(plain.build())
-                .root(column(2, Node.<Action>text(panel(status)).overflow(Overflow.ELLIPSIS), content))
-                .footer(pages(s.rows) == 1 ? create : grid(2, 4,
-                    Controls.<Action>pages(s.page, pages(s.rows), Page::new).key("pager"), create))
-                .build();
+            if (visible.isEmpty()) {
+                var create = Controls.<Action>button(message("backup.gui.create_new"), Button.CREATE, Tone.PRIMARY)
+                    .key("create").hint(status);
+                return Layout.<Action>builder(panel(title)).theme(Theme.DARK).fallback(plain.build())
+                    .root(column(2, Node.<Action>text(panel(status)).overflow(Overflow.ELLIPSIS),
+                        EmptyState.<Action>builder(message("backup.gui.empty")).build())).footer(create).build();
+            }
+            return SnowPanel.page(panel(title), plain.build(), scope -> {
+                var p = new SnowPanel<Action>(scope, 288, 162);
+                Text info = s.status == null ? message("backup.panel.count", Arg.string("player", name),
+                    Arg.number("count", s.rows.size())) : Text.plain(scope.plain(status).replaceAll("[✔✖⚠]", "").strip());
+                p.header(message("backup.panel.title"), info);
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < visible.size(); i++) {
+                    var backup = visible.get(i);
+                    Text age = age(Math.max(0, now - backup.getBackupTime()) / 60000);
+                    Text hint = message("backup.panel.hint", Arg.text("reason", reason(backup)), Arg.text("age", age));
+                    p.card(i, visible.size() == 1 ? 288 : 142, backup, confirmation.shortReason(backup),
+                        age, hint, new Select(backup));
+                }
+                p.button(0, 135, message("backup.gui.create_new"), SnowPanel.Kind.CREATE, "create", Button.CREATE, status);
+                int total = pages(s.rows);
+                if (total > 1) {
+                    p.pageKey(false, message("backup.gui.previous_page"), s.page > 1 ? new Page(s.page - 1) : null);
+                    Text number = Text.plain(s.page + " / " + total);
+                    p.label(235 - scope.width(number, FontSize.BODY, false) / 2, 144, number, FontSize.BODY, SnowPanel.WHITE, false);
+                    p.pageKey(true, message("backup.gui.next_page"), s.page < total ? new Page(s.page + 1) : null);
+                }
+                return p.canvas.build();
+            });
+        }
+
+        Text age(long minutes) {
+            if (minutes == 0) return message("backup.panel.now");
+            if (minutes < 60) return message("backup.panel.minutes", Arg.number("n", minutes));
+            if (minutes < 1440) return message("backup.panel.hours", Arg.number("n", minutes / 60));
+            return message("backup.panel.days", Arg.number("n", minutes / 1440));
         }
 
         Text reason(BackupMetadata backup) { return message(backup.getReasonKey()); }
-
-        Node<Action> card(BackupMetadata backup) {
-            Text time = Text.plain(backup.getFormattedTime());
-            Text reason = reason(backup);
-            return target(time, (Action) new Select(backup), box(Style.builder()
-                .fill(Theme.DARK.surface()).border(Theme.DARK.border()).padding(1).build(),
-                row(3, icon(UiIcon.item(Material.BOOK), 16), column(0, text(time), Node.<Action>text(panel(reason)).overflow(Overflow.ELLIPSIS)))))
-                .key("row-" + backup.getId()).hint(reason);
-        }
 
         Layout<Action> detail(BackupMetadata backup) {
             String id = backup.getId();
