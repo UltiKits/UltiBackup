@@ -224,14 +224,13 @@ class RestoreAccessTest {
         grant(player, "ultibackup.admin");
         madeIn(world);
         start(entry);
-        assertThat(title(player)).isEqualTo("⚠ Cross-world restore");
+        assertThat(title(player)).isEqualTo("Cross-world restore?");
         assertThat(replies(player)).isEmpty();
         assertUnchanged(player);
-        assertThat(dialogs.current(player).orElseThrow().buttons()).contains("Restore across worlds");
-        assertThat(body(player)).containsExactly("Owner · " + saved.getFormattedTime(), "Backup Info:",
-            "  Time: " + saved.getFormattedTime(), "  Player: Owner",
-            "  Backup made in world: " + shown, "  Restoring into world: home",
-            "This replaces the current inventory.\nArmor, off-hand, ender chest and experience\nare replaced if saved and enabled.");
+        assertThat(body(player)).containsSubsequence("Owner", saved.getFormattedTime(), "Cross-world", shown, "home",
+            "This replaces the current inventory.", "Armor, off-hand, ender chest and experience",
+            "are replaced if saved and enabled.", "Cancel", "Restore across worlds");
+        assertThat(String.join(" ", body(player))).doesNotContain("Corrupt", "Checksum");
 
         answer(true);
         assertThat(replies(player)).containsExactly(FORCED);
@@ -273,7 +272,7 @@ class RestoreAccessTest {
         madeIn("mine");
         openMenu(admin, player);
         steps.hit("restore-");
-        assertThat(title(admin)).isEqualTo("⚠ Cross-world restore");
+        assertThat(title(admin)).isEqualTo("Cross-world restore?");
         assertUnchanged(player);
         answer(true);
         assertThat(replies(admin)).containsExactly(FORCED);
@@ -395,7 +394,7 @@ class RestoreAccessTest {
     void aBackupWithoutAWorldCanBeListedAndPreviewed() {
         madeIn(null);
         openMenu(player, player);
-        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("World: not recorded");
+        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("World", "not recorded");
         steps.hit("preview-");
         assertThat(lore(player, 49)).contains("World: not recorded");
     }

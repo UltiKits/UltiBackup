@@ -90,13 +90,13 @@ rather than an error:
    removed by `UltiKits/UltiBackup#13`).
 
 **GUI page classes are not found by grepping for an annotation at all** — none of this
-repository's three GUI classes carries a page-marking annotation; they are identified
-structurally (using the framework's `UiService` to show a `UiPage`, `Grid` or `Confirm`) under the module's own `gui`
+repository's three GUI page classes carries a page-marking annotation; they are identified
+structurally (using the framework's `UiService` to show a `UiPage`, `Grid` or `Layout`) under the module's own `gui`
 package. The counting command for this Kind, applied here as `## GUI` section's own
 reconciliation note:
 
 ```bash
-find <repo-root>/src/main/java -path '*/gui/*' -name '*.java' -not -path '*/target/*' | wc -l
+find <repo-root>/src/main/java -path '*/gui/*' -name '*.java' ! -name 'SnowPanel.java' -not -path '*/target/*' | wc -l
 ```
 
 **Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 8,
@@ -105,7 +105,7 @@ find <repo-root>/src/main/java -path '*/gui/*' -name '*.java' -not -path '*/targ
 reading `BackupCommand.java` directly (bare root, `list`, `create`, `restore <number>`,
 `restore <number> force`, `saveall`, `admin <player>`, `admin create <player>`) and
 `BackupConfig.java` (9 `@ConfigEntry` sites). The `find`-based GUI-class count
-above returns 3, matching the module's independently-derived list of GUI classes excluded
+above skips the SnowPanel drawing helper and returns 3, matching the module's independently-derived list of GUI classes excluded
 from the coverage gate (`BackupGUI`, `BackupPreviewGUI`, `ForceRestoreConfirmPage`),
 confirmed by reading all three files directly. The ninth command row is the generated `help`
 node, which calls `BackupCommand#handleHelp` without its own `@CmdMapping`.
@@ -159,16 +159,13 @@ The warning identifies the sender, backup ID and target.
 ## GUI
 
 Three GUI page classes, none carrying a page-marking annotation — identified structurally (see
-Conventions' own reconciliation note for this Kind). All three are the complete set of this
-module's GUI classes excluded from the coverage gate; each is named on exactly one row below
-and again in its
-`UAT-CHECKLIST.md` Covers cell.
+Conventions' own reconciliation note for this Kind). The GUI coverage exclusion also includes SnowPanel, a drawing helper with no entry point of its own.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultibackup.gui.backup-browser | A two-column dialog lists eight backups per page, newest first, with plain choices when the panel pack is unavailable. Select a timestamp for reason, world (or `World: not recorded`), coordinates and level. Back keeps the page. Preview opens a read-only chest. Restore appears only with restore access and requires confirmation. Delete checks `ultibackup.delete` or `ultibackup.admin` before and after confirmation. Deletion queues behind previous writes and removes the row before its file. An absent row reports `Backup not found!`. Create New Backup shares the permission and 30 second cooldown of `/backup create` for self and requires admin for another player. The server captures the snapshot and writes asynchronously. The open list refreshes with the result, including on first creation. | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
+| ultibackup.gui.backup-browser | A two-column dialog lists eight backups per page, newest first, with plain choices when the panel pack is unavailable. The panel shows the full date and time, with age beside the date or in a tooltip. An empty list displays an hourglass and a create action. Select a timestamp for reason, world (or `not recorded`), coordinates and level. Restore and delete pages show the owner, timestamp and consequences with Cancel first. Back keeps the page. Preview opens a read-only chest. Restore appears only with restore access and requires confirmation. Delete checks `ultibackup.delete` or `ultibackup.admin` before and after confirmation. Deletion queues behind previous writes and removes the row before its file. An absent row reports `Backup not found!`. Create New Backup shares the permission and 30 second cooldown of `/backup create` for self and requires admin for another player. The server captures the snapshot and writes asynchronously. The open list refreshes with the result, including on first creation. | gui | opened by `ultibackup.backup.open` or `ultibackup.backup.admin-view` | n/a | n/a | player | brief | BackupGUI#open |
 | ultibackup.gui.backup-preview | Read-only Grid with inventory, armor+offhand and ender-chest tabs. Preview items cannot be taken or used to change the backup; Close only closes the inventory | gui | Select Preview on the details page in `ultibackup.gui.backup-browser` | n/a | n/a | player | brief | BackupPreviewGUI#open |
-| ultibackup.gui.force-restore-confirm | A `Confirm` dialog follows Restore or opens from a command. It shows the backup time, player and replacement scope (inventory plus saved and enabled armor/off-hand, ender chest and experience). Only an explicit Yes proceeds. Cancel sends a cancellation message. Interruption, disconnect and timeout after ten minutes leave the player unchanged. Only a failed checksum check adds a corruption warning. For a restore into another world, the title is `⚠ Cross-world restore`, the button is `Restore across worlds`, and the details name the world the backup was made in and the one it is restored into; both cases share one dialogue. If, when Confirm is clicked, the viewer may no longer restore, or the target has changed world, left or rejoined, nothing is restored and the viewer is told why. Forced confirmation allows a checksum mismatch and still validates the data to be applied. Invalid or incomplete file structure is refused as a load failure. If a part that is not empty cannot be decoded (including out-of-range slots) or the experience values to apply are invalid, the restore fails without changing any part of the player state (`UltiKits/UltiBackup#21`). Cancel does not restore anything | gui | `/backup restore <number> force`, or select Restore in the browser. For a holder of `ultibackup.admin`, also `/backup restore <number>` for a backup from another world. In the same world, plain `/backup restore <number>` only reports that a checksum failed | n/a | n/a | player | detailed | ForceRestoreConfirmPage#open, BackupService#checkRestore, BackupContent#restoreToPlayer |
+| ultibackup.gui.force-restore-confirm | A confirmation page follows Restore or opens from a command. It shows the backup time, player and replacement scope (inventory plus saved and enabled armor/off-hand, ender chest and experience). Only the explicit restore action proceeds. Cancel comes first in the panel and the plain dialog. Cancel sends a cancellation message. Interruption, disconnect and timeout after ten minutes leave the player unchanged. Only a failed checksum check adds a corruption warning. Cross-world restores show both worlds. The panel offers `Restore across worlds` for an intact backup and `Force restore` with a checksum warning for a damaged one. The plain dialog retains `Restore across worlds` for both. If, when Confirm is clicked, the viewer may no longer restore, or the target has changed world, left or rejoined, nothing is restored and the viewer is told why. Forced confirmation allows a checksum mismatch and still validates the data to be applied. Invalid or incomplete file structure is refused as a load failure. If a part that is not empty cannot be decoded (including out-of-range slots) or the experience values to apply are invalid, the restore fails without changing any part of the player state (`UltiKits/UltiBackup#21`). Cancel does not restore anything | gui | `/backup restore <number> force`, or select Restore in the browser. For a holder of `ultibackup.admin`, also `/backup restore <number>` for a backup from another world. In the same world, plain `/backup restore <number>` only reports that a checksum failed | n/a | n/a | player | detailed | ForceRestoreConfirmPage#open, BackupService#checkRestore, BackupContent#restoreToPlayer |
 
 Only the preview uses inventory gestures. Players may rearrange their own lower inventory without taking preview items.
 

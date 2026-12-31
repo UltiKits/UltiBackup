@@ -9,6 +9,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The backup browser and confirmations share a winter landscape header. The list shows backup age beside the date or in the tooltip. Restore and delete pages identify the backup and put Cancel first, including in plain dialogs.
+- 备份浏览器和确认页统一使用雪景页眉。列表在日期旁或提示中显示备份距今多久。恢复和删除前会显示备份信息，面板和普通对话框都把取消放在首位。
+
 - Requires UltiTools-API 7.15.0 or later. The browser shows eight backups per page, with details and a read-only chest preview. Menu restores and deletions require confirmation. Cross-world confirmations list both worlds in the body.
 - 最低框架版本升至 UltiTools-API 7.15.0。每页显示八份备份，详情页可打开只读箱子预览。菜单恢复和删除均需确认，跨世界确认正文列出来源和目标世界。
 

@@ -12,11 +12,11 @@ import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.UiIntent;
-import com.ultikits.ultitools.ui.UiIcon;
-import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.ChoiceOption;
+import com.ultikits.ultitools.ui.layout.BuildScope;
 import static com.ultikits.ultitools.ui.layout.FontSize.*;
 import static com.ultikits.plugins.backup.gui.SnowPanel.*;
 import com.ultikits.ultitools.ui.Tone;
@@ -153,12 +153,35 @@ public class ForceRestoreConfirmPage {
             Arg.string("time", row.getFormattedTime()));
     }
 
+    Layout<Boolean> deletePrompt(BackupMetadata row) {
+        var plain = Choice.<Boolean>builder(message("backup.gui.delete_title")).theme(Theme.DARK)
+            .summary(summary(row)).addBody(message("backup.gui.delete_warning"));
+        return question(row, plain, message("backup.gui.delete"), message("backup.panel.delete_title"),
+            message("backup.panel.delete"), 108, false, p -> p.warning(message("backup.panel.delete_warning")));
+    }
+
+    private Layout<Boolean> question(BackupMetadata row, Choice.Builder<Boolean> plain, Text plainAction,
+            Text title, Text action, int height, boolean force, java.util.function.Consumer<SnowPanel<Boolean>> body) {
+        Text cancel = message("backup.confirm.button_cancel");
+        var fallback = plain.columns(2).cancel(message("backup.panel.leave")).option(false, cancel)
+            .option(ChoiceOption.builder(true, plainAction).tone(Tone.DANGER).build()).build();
+        return SnowPanel.page(title, fallback, scope -> {
+            var p = new SnowPanel<Boolean>(scope, 288, height);
+            p.header(title, Text.plain(row.getPlayerName()));
+            p.summary(row, shortReason(row));
+            body.accept(p);
+            p.button(0, 141, cancel, Kind.QUIET, "cancel-" + row.getId(), false, cancel);
+            p.button(147, 141, action, Kind.DANGER, (force ? "force-" : "confirm-") + row.getId(), true, summary(row));
+            return p.canvas.build();
+        });
+    }
+
     UiIntent<Boolean> prompt(BackupMetadata row, String world, boolean verified, boolean force) {
         boolean otherWorld = !world.equals(row.getWorldName());
-        Confirm.Builder dialog = Confirm.builder(otherWorld
+        var dialog = Choice.<Boolean>builder(otherWorld
             ? message("backup.confirm.title_other_world")
             : force ? message("backup.confirm.title") : message("backup.confirm.normal"));
-        dialog.theme(Theme.DARK).yesTone(Tone.DANGER).summary(summary(row));
+        dialog.theme(Theme.DARK).summary(summary(row));
         if (!verified) {
             dialog.addBody(message("backup.confirm.warning_title"))
                 .addBody(message("backup.confirm.warning_line1"))
@@ -175,63 +198,49 @@ public class ForceRestoreConfirmPage {
         if (!verified) {
             dialog.addBody(message("backup.confirm.risk_warning"));
         }
-        dialog.yes(otherWorld ? message("backup.confirm.button_confirm_other_world")
-            : force ? message("backup.confirm.button_confirm") : message("backup.gui.restore"))
-            .no(message("backup.confirm.button_cancel"));
-
-        Confirm original = dialog.build();
-        if (!force || (verified && otherWorld)) return original;
-        var plain = Choice.<Boolean>builder(original.title()).theme(Theme.DARK).columns(2)
-            .cancel(message("backup.panel.leave"))
-            .summary(original.summary()).body(original.body()).option(false, original.no()).option(true, original.yes()).build();
-        return SnowPanel.page(message("backup.panel.force_title"), plain, scope -> {
-            var p = new SnowPanel<Boolean>(scope, 288, 162);
-            p.header(message("backup.panel.force_title"), Text.plain(row.getPlayerName()));
-            p.tile(0, 29, 288, 24, CARD);
-            p.tile(7, 32, 16, 16, 0x605264);
-            p.canvas.at(11, 36, Node.icon(UiIcon.head(UUID.fromString(row.getPlayerUuid())), 8));
-            boolean death = "DEATH".equalsIgnoreCase(row.getBackupReason());
-            p.label(28, 36, shortReason(row), BODY, death ? GOLD : WHITE, true);
-            p.right(279, 36, Text.plain(row.getFormattedTime()), MEDIUM, WHITE, true);
-            if (!verified) {
-                p.tile(0, 59, 288, 17, 0x4a2a38);
-                p.rect(9, 64, 2, 4, RED);
-                p.rect(9, 69, 2, 1, RED);
-                p.label(22, 63, message("backup.panel.warning"), BODY, RED, false);
-            }
-            int replacementY = 99;
-            if (otherWorld) {
-                Text from = clean(scope.plain(BackupGUI.worldOf(messages, row)));
-                Text to = clean(world);
-                Text cross = message("backup.panel.cross");
-                int fromWidth = scope.width(from, BODY, false);
-                int toWidth = scope.width(to, BODY, false);
-                // Keep the preferred positions, then use the spare space on either side of the arrow.
-                int minStart = 6 + scope.width(cross, BODY, false) + 8;
-                int maxArrow = 282 - toWidth - 13;
-                int start = Math.min(83, maxArrow - fromWidth - 5);
-                if (start >= minStart) {
-                    int arrow = Math.clamp(136, start + fromWidth + 5, maxArrow);
-                    p.label(6, 81, cross, BODY, GOLD, false);
-                    p.label(start, 81, from, BODY, WHITE, false);
-                    p.arrow(arrow, 83, true, GOLD);
-                    p.label(arrow + 13, 81, to, BODY, WHITE, false);
-                } else {
-                    Text source = message("backup.confirm.world_from", Arg.text("world", from));
-                    Text destination = message("backup.confirm.world_to", Arg.text("world", to));
-                    p.label(6, 81, Text.plain(scope.plain(source).strip()), SMALL, GOLD, false);
-                    p.label(6, 90, Text.plain(scope.plain(destination).strip()), SMALL, WHITE, false);
-                    replacementY = 108;
-                }
-            }
-            String[] lines = scope.plain(message("backup.confirm.replaces")).split("\\R");
+        Text plainAction = otherWorld ? message("backup.confirm.button_confirm_other_world")
+            : force ? message("backup.confirm.button_confirm") : message("backup.gui.restore");
+        boolean crossOnly = verified && otherWorld;
+        Text title = crossOnly ? message("backup.panel.cross_title")
+            : force ? message("backup.panel.force_title") : message("backup.panel.restore_title");
+        Text action = crossOnly ? plainAction : force ? message("backup.panel.force") : message("backup.panel.restore");
+        int height = 126 + (otherWorld ? 18 : 0) + (verified ? 0 : 18);
+        return question(row, dialog, plainAction, title, action, height, force, p -> {
+            if (!verified) p.warning(message("backup.panel.warning"));
+            int start = height - 63;
+            boolean stacked = otherWorld && worlds(p, row, world, start - 18);
+            String[] lines = p.scope.plain(message("backup.confirm.replaces")).split("\\R");
             for (int i = 0; i < lines.length; i++) {
-                p.label(6, i == 0 ? replacementY : 108 + i * 9, Text.plain(lines[i]), BODY, i == 0 ? WHITE : MUTED, false);
+                int y = start + (i == 0 && !stacked ? 0 : 9 + i * 9);
+                p.label(6, y, Text.plain(lines[i]), BODY, i == 0 ? WHITE : MUTED, false);
             }
-            p.button(0, 141, original.no(), Kind.CANCEL, "cancel-" + row.getId(), false, original.no());
-            p.button(147, 141, message("backup.panel.force"), Kind.FORCE, "force-" + row.getId(), true, original.summary());
-            return p.canvas.build();
         });
+    }
+
+    private boolean worlds(SnowPanel<Boolean> p, BackupMetadata row, String world, int y) {
+        BuildScope scope = p.scope;
+        Text from = clean(scope.plain(BackupGUI.worldOf(messages, row)));
+        Text to = clean(world);
+        Text cross = message("backup.panel.cross");
+        int fromWidth = scope.width(from, BODY, false);
+        int toWidth = scope.width(to, BODY, false);
+        // Keep the preferred positions, then use the spare space on either side of the arrow.
+        int minStart = 6 + scope.width(cross, BODY, false) + 8;
+        int maxArrow = 282 - toWidth - 13;
+        int start = Math.min(83, maxArrow - fromWidth - 5);
+        if (start >= minStart) {
+            int arrow = Math.clamp(136, start + fromWidth + 5, maxArrow);
+            p.label(6, y, cross, BODY, GOLD, false);
+            p.label(start, y, from, BODY, WHITE, false);
+            p.arrow(arrow, y + 2, true, GOLD);
+            p.label(arrow + 13, y, to, BODY, WHITE, false);
+            return false;
+        }
+        Text source = message("backup.confirm.world_from", Arg.text("world", from));
+        Text destination = message("backup.confirm.world_to", Arg.text("world", to));
+        p.label(6, y, Text.plain(scope.plain(source).strip()), SMALL, GOLD, false);
+        p.label(6, y + 9, Text.plain(scope.plain(destination).strip()), SMALL, WHITE, false);
+        return true;
     }
 
     private Text clean(String name) {

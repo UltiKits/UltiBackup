@@ -13,11 +13,14 @@ final class SnowPanel<A> {
     static final int INK = 0x151929, CARD = 0x252c41, WHITE = 0xfff9ee, MUTED = 0xc0c9df,
         ICE = 0x9edaff, GOLD = 0xffdb87, RED = 0xffa39b;
     private static final Node<?> LANDSCAPE = landscape();
+    private static final Node<?> HOURGLASS = hourglass();
+    private final int height;
     final Canvas.Builder<A> canvas;
     final BuildScope scope;
 
     SnowPanel(BuildScope scope, int width, int height) {
         this.scope = scope;
+        this.height = height;
         canvas = Canvas.builder(width, height);
     }
 
@@ -60,19 +63,64 @@ final class SnowPanel<A> {
         label(end, 9, info, size, ICE, false);
     }
 
-    enum Kind { CREATE, CANCEL, FORCE }
+    void summary(BackupMetadata row, Text reason) {
+        tile(0, 29, 288, 24, CARD);
+        tile(7, 32, 16, 16, 0x605264);
+        canvas.at(11, 36, Node.icon(UiIcon.head(java.util.UUID.fromString(row.getPlayerUuid())), 8));
+        label(28, 36, reason, BODY, "DEATH".equalsIgnoreCase(row.getBackupReason()) ? GOLD : WHITE, true);
+        right(279, 36, Text.plain(row.getFormattedTime()), MEDIUM, WHITE, true);
+    }
+
+    void warning(Text warning) {
+        tile(0, 59, 288, 17, 0x4a2a38);
+        rect(9, 64, 2, 4, RED);
+        rect(9, 69, 2, 1, RED);
+        label(22, 63, warning, scope.width(warning, BODY, false) > 260 ? SMALL : BODY, RED, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    void empty(Text title, Text help) {
+        canvas.at(34, 42, (Node<A>) HOURGLASS);
+        label(120, 45, title, MEDIUM, WHITE, true);
+        label(120, 63, help, BODY, MUTED, false);
+    }
+
+    private static Node<?> hourglass() {
+        var p = new SnowPanel<Void>(null, 56, 30);
+        String[] mask = {"bbbbbbbbbbbbb", "accccccccccca", ".bwwwwwwwwwb.", ".bwssssssswb.",
+            "..bwssssswb..", "...bwssswb...", "....bwswb....", ".....bwb.....", "....bwswb....",
+            "...bw.s.wb...", "..bw..s..wb..", ".bw..sss..wb.", ".bwssssssswb.", "accccccccccca", "bbbbbbbbbbbbb"};
+        int[] colors = {GOLD, 0x6e543f, 0xefb663, 0xb9e0fa, 0xf5cd75};
+        for (int y = 0; y < mask.length; y++) {
+            String row = mask[y];
+            for (int x = 0, end; x < row.length(); x = end) {
+                end = x + 1;
+                while (end < row.length() && row.charAt(end) == row.charAt(x)) end++;
+                if (row.charAt(x) != '.') p.rect(18 + x*2, y*2, (end-x)*2, 2, colors["abcws".indexOf(row.charAt(x))]);
+            }
+        }
+        p.rect(4, 8, 5, 1, ICE);
+        p.rect(6, 6, 1, 5, ICE);
+        p.rect(51, 21, 5, 1, ICE);
+        p.rect(53, 19, 1, 5, ICE);
+        p.rect(0, 20, 2, 2, GOLD);
+        p.rect(48, 4, 2, 2, GOLD);
+        return p.canvas.build();
+    }
+
+    enum Kind { PRIMARY, QUIET, WEAK, DANGER }
 
     void button(int x, int w, Text label, Kind kind, String key, A action, Text hint) {
         var b = new SnowPanel<A>(scope, w, 18);
-        boolean primary = kind == Kind.CREATE;
-        boolean danger = kind == Kind.FORCE;
+        boolean primary = kind == Kind.PRIMARY;
+        boolean danger = kind == Kind.DANGER;
         b.tile(0, 0, w, 18, 0x0d1120);
-        b.tile(0, 0, w, 16, primary ? ICE : danger ? 0x60333f : 0x38435c);
+        b.tile(0, 0, w, 16, primary ? ICE : danger ? 0x60333f : kind == Kind.WEAK ? CARD : 0x38435c);
         b.rect(2, 0, w - 4, 1, primary ? 0xbaffff : danger ? RED : 0x57647d);
-        b.rect(1, 15, w - 2, 1, primary ? 0x709bb5 : danger ? 0x44242d : 0x283041);
+        b.rect(1, 15, w - 2, 1, primary ? 0x709bb5 : danger ? 0x44242d : kind == Kind.WEAK ? 0x1a1f2e : 0x283041);
         b.label((w - scope.width(label, BODY, primary)) / 2, 5, label, BODY,
-            primary ? INK : danger ? 0xffcbc4 : WHITE, primary);
-        canvas.at(x, 139, Node.target(label, action, b.canvas.build()).key(key).hint(hint));
+            primary ? INK : danger ? 0xffcbc4 : kind == Kind.WEAK ? RED : WHITE, primary);
+        canvas.at(x, height - 23, Node.target(label, action, b.canvas.build()).key(key).hint(hint));
     }
 
     void card(int index, int w, BackupMetadata row, Text reason, Text age, Text hint, A action) {

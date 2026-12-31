@@ -418,7 +418,7 @@ class BackupMenusTest {
                 var root = (Node.Stack<?>) component.build(scope);
                 assertThat(layout.noTitle()).isTrue();
                 assertThat(root.width()).isEqualTo(288);
-                assertThat(root.height()).isEqualTo(162);
+                assertThat(root.height()).isBetween(108, 162);
                 assertThat(root.layers()).anyMatch(layer -> layer.child() instanceof Node.Icon<?> icon
                     && icon.icon().equals(UiIcon.item(Material.EXPERIENCE_BOTTLE)));
                 assertThat(root.layers()).anyMatch(layer -> layer.child() instanceof Node.Target<?> target
@@ -449,10 +449,12 @@ class BackupMenusTest {
             assertThat(pages.current(owner).orElseThrow().body()).contains("Reason: Manual Backup");
             pages.clickName(owner, "Delete");
             steps.settle();
+            assertThat(pages.current(owner).orElseThrow().buttons()).startsWith("Cancel", "Delete");
             steps.answer(false);
             assertThat(saved.getBackupFile()).isFile();
             pages.clickName(owner, "Restore");
             steps.settle();
+            assertThat(pages.current(owner).orElseThrow().buttons()).startsWith("Cancel", "Restore");
             assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.DIRT);
             steps.answer(true);
             assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
@@ -499,7 +501,7 @@ class BackupMenusTest {
         if (!action.equals("create")) {
             steps.hit("row-");
             steps.hit(action);
-            pages.click(owner, true);
+            pages.clickKey(owner, "confirm-" + saved.getId());
         } else pages.clickKey(owner, "create");
         owner.setHealth(0);
         steps.settle();

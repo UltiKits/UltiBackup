@@ -13,7 +13,6 @@ import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -21,7 +20,8 @@ import java.util.UUID;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import static com.ultikits.ultitools.ui.layout.Node.*;
+import static com.ultikits.plugins.backup.gui.SnowPanel.*;
+import static com.ultikits.ultitools.ui.layout.FontSize.BODY;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 
 @Service
@@ -148,18 +148,16 @@ public class BackupGUI {
             if (s.page > 1) plain.option(new Page(s.page - 1), message("backup.gui.previous_page"));
             if (s.page < pages(s.rows)) plain.option(new Page(s.page + 1), message("backup.gui.next_page"));
             plain.option(Button.CREATE, message("backup.gui.create_new"));
-            if (visible.isEmpty()) {
-                var create = Controls.<Action>button(message("backup.gui.create_new"), Button.CREATE, Tone.PRIMARY)
-                    .key("create").hint(status);
-                return Layout.<Action>builder(panel(title)).theme(Theme.DARK).fallback(plain.build())
-                    .root(column(2, Node.<Action>text(panel(status)).overflow(Overflow.ELLIPSIS),
-                        EmptyState.<Action>builder(message("backup.gui.empty")).build())).footer(create).build();
-            }
             return SnowPanel.page(panel(title), plain.build(), scope -> {
-                var p = new SnowPanel<Action>(scope, 288, 162);
+                var p = new SnowPanel<Action>(scope, 288, visible.isEmpty() ? 117 : 162);
                 Text info = s.status == null ? message("backup.panel.count", Arg.string("player", name),
                     Arg.number("count", s.rows.size())) : Text.plain(scope.plain(status).replaceAll("[✔✖⚠]", "").strip());
                 p.header(message("backup.panel.title"), info);
+                if (visible.isEmpty()) {
+                    p.empty(message("backup.panel.empty"), message("backup.panel.save"));
+                    p.button(68, 152, message("backup.gui.create_new"), Kind.PRIMARY, "create", Button.CREATE, status);
+                    return p.canvas.build();
+                }
                 long now = System.currentTimeMillis();
                 for (int i = 0; i < visible.size(); i++) {
                     var backup = visible.get(i);
@@ -168,7 +166,7 @@ public class BackupGUI {
                     p.card(i, visible.size() == 1 ? 288 : 142, backup, confirmation.shortReason(backup),
                         age, hint, new Select(backup));
                 }
-                p.button(0, 135, message("backup.gui.create_new"), SnowPanel.Kind.CREATE, "create", Button.CREATE, status);
+                p.button(0, 135, message("backup.gui.create_new"), Kind.PRIMARY, "create", Button.CREATE, status);
                 int total = pages(s.rows);
                 if (total > 1) {
                     p.pageKey(false, message("backup.gui.previous_page"), s.page > 1 ? new Page(s.page - 1) : null);
@@ -192,29 +190,37 @@ public class BackupGUI {
         Layout<Action> detail(BackupMetadata backup) {
             String id = backup.getId();
             Text world = message("backup.gui.world", Arg.text("world", worldOf(messages, backup)));
+            String position = String.format("%.1f, %.1f, %.1f", backup.getLocationX(), backup.getLocationY(), backup.getLocationZ());
             var info = List.of(message("backup.gui.reason", Arg.text("reason", reason(backup))),
-                world, message("backup.gui.location", Arg.string("location", String.format("%.1f, %.1f, %.1f",
-                    backup.getLocationX(), backup.getLocationY(), backup.getLocationZ()))),
+                world, message("backup.gui.location", Arg.string("location", position)),
                 message("backup.gui.level", Arg.number("level", backup.getExpLevel())));
             var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK).body(info)
                 .option(Button.BACK, message("backup.gui.back")).option(Button.PREVIEW, message("backup.gui.preview"))
                 .option(ChoiceOption.<Action>builder(Button.DELETE, message("backup.gui.delete")).tone(Tone.DANGER).build());
-            var buttons = new java.util.ArrayList<Node<Action>>();
-            buttons.add(Controls.<Action>button(message("backup.gui.back"), Button.BACK).key("back"));
-            buttons.add(Controls.<Action>button(message("backup.gui.preview"), Button.PREVIEW, Tone.PRIMARY)
-                .key("preview-" + id));
-            buttons.add(Controls.<Action>button(message("backup.gui.delete"), Button.DELETE, Tone.DANGER).key("delete-" + id));
-            if (backupService.mayRestore(viewer, self)) {
-                plain.option(Button.RESTORE, message("backup.gui.restore"));
-                buttons.add(Controls.<Action>button(message("backup.gui.restore"), Button.RESTORE, Tone.SUCCESS)
-                    .key("restore-" + id));
-            }
-            return Layout.<Action>builder(panel(confirmation.summary(backup))).theme(Theme.DARK).fallback(plain.build())
-                .root(column(4, info.stream().map(line -> {
-                    Text label = panel(line);
-                    return Node.<Action>hover(label, line, Node.<Action>text(label).overflow(Overflow.ELLIPSIS));
-                }).toList()))
-                .footer(grid(buttons.size(), 3, buttons)).build();
+            boolean restore = backupService.mayRestore(viewer, self);
+            if (restore) plain.option(Button.RESTORE, message("backup.gui.restore"));
+            Text title = message("backup.panel.detail");
+            return SnowPanel.page(title, plain.build(), scope -> {
+                var p = new SnowPanel<Action>(scope, 288, 144);
+                p.header(title, Text.plain(backup.getPlayerName()));
+                p.summary(backup, confirmation.shortReason(backup));
+                p.label(8, 72, message("backup.panel.world"), BODY, MUTED, false);
+                Text level = message("backup.panel.level", Arg.number("level", backup.getExpLevel()));
+                int width = 212 - scope.width(level, BODY, false);
+                Text value = panel(worldOf(messages, backup));
+                p.canvas.at(60, 72, Node.hover(value, world, Node.<Action>stack(width, 10, List.of(
+                    Node.at(0, 0, Node.<Action>text(value).size(BODY).color(WHITE).overflow(Node.Overflow.ELLIPSIS))))));
+                p.right(280, 72, level, BODY, ICE, false);
+                p.label(8, 90, message("backup.panel.position"), BODY, MUTED, false);
+                p.label(60, 90, Text.plain(position), BODY, WHITE, false);
+                p.rect(0, 109, 288, 1, 0x42506b);
+                p.button(0, 56, message("backup.gui.back"), Kind.QUIET, "back", Button.BACK, message("backup.gui.back"));
+                p.button(60, 70, message("backup.gui.preview"), Kind.PRIMARY, "preview-" + id, Button.PREVIEW, reason(backup));
+                p.button(140, 67, message("backup.gui.delete"), Kind.WEAK, "delete-" + id, Button.DELETE, confirmation.summary(backup));
+                if (restore) p.button(211, 77, message("backup.gui.restore"), Kind.QUIET,
+                    "restore-" + id, Button.RESTORE, confirmation.summary(backup));
+                return p.canvas.build();
+            });
         }
 
         CompletionStage<Optional<State>> act(State s, Object action) {
@@ -290,10 +296,7 @@ public class BackupGUI {
                 return refresh(s, message("backup.message.no_permission"));
             }
             if (s.prompt == null) {
-                Confirm confirm = Confirm.builder(message("backup.gui.delete_title")).theme(Theme.DARK)
-                    .summary(confirmation.summary(s.row))
-                    .addBody(message("backup.gui.delete_warning"))
-                    .yes(message("backup.gui.delete")).yesTone(Tone.DANGER).no(message("backup.confirm.button_cancel")).build();
+                var confirm = confirmation.deletePrompt(s.row);
                 return completedFuture(UiPage.next(s.ask(new Prompt(confirm, confirmation.ticket(s.row), null, null, false))));
             }
             if (!confirmation.consume(s.prompt.ticket)) return refresh(s, message("backup.message.not_found"));
