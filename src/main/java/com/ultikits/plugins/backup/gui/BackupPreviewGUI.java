@@ -198,22 +198,20 @@ public class BackupPreviewGUI {
                 };
                 int x = (pos % 9) * 32 + (selected == Section.ARMOR ? 65 : 1);
                 int y = 69 + pos / 9 * 22 + (pos >= 27 ? 4 : 0);
-                var cell = new SnowPanel<Page>(scope, 30, 21);
-                cell.tile(0, 0, 30, 21, CARD);
+                p.tile(x, y, 30, 21, CARD);
                 var item = items.get(source);
-                if (item.isEmpty()) {
-                    p.canvas.at(x, y, cell.canvas.build());
-                    continue;
-                }
-                cell.canvas.at(7, 2, PreviewIcons.draw(item.getType()));
+                if (item.isEmpty()) continue;
+                // The renderer repeats the hint for each hit region. Keep it on the icon only.
+                var cell = new SnowPanel<Page>(scope, 17, 16);
+                cell.canvas.at(0, 0, PreviewIcons.draw(item.getType()));
                 if (item.getAmount() > 1) {
                     Text amount = Text.plain(String.valueOf(item.getAmount()));
-                    int left = 29 - scope.width(amount, SMALL, false);
-                    cell.rect(left - 1, 12, 31 - left, 9, INK);
-                    cell.label(left, 12, amount, SMALL, WHITE, false);
+                    int left = Math.max(0, 16 - scope.width(amount, SMALL, false));
+                    cell.rect(left, 8, 16 - left, 8, INK);
+                    cell.label(left, 8, amount, SMALL, WHITE, false);
                 }
                 var hint = hints.get(source);
-                p.canvas.at(x, y, Node.hover(Text.plain(String.valueOf(source + 1)), Text.literal(hint), cell.canvas.build()));
+                p.canvas.at(x + 7, y + 2, Node.hover(Text.plain(String.valueOf(source + 1)), Text.literal(hint), cell.canvas.build()));
             }
             return p.canvas.build();
         });

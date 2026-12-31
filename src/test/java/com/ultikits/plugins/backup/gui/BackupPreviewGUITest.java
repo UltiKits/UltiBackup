@@ -147,7 +147,7 @@ class BackupPreviewGUITest {
         var item = new ItemStack(Material.DIAMOND);
         var meta = item.getItemMeta();
         meta.displayName(Component.text("X".repeat(80) + "last"));
-        meta.lore(List.of(Component.text("Y".repeat(720))));
+        meta.lore(List.of(Component.text("Y".repeat(7200))));
         item.setItemMeta(meta);
         for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, item);
         var layout = capture(backups.createBackup(viewer, "MANUAL"));
@@ -156,6 +156,9 @@ class BackupPreviewGUITest {
         assertThat(plain.body().stream().map(t -> messages.render(t, viewer))
             .map(PlainTextComponentSerializer.plainText()::serialize).toList().toString())
             .contains("1 / 4", "...").doesNotContain("last");
+        ui.show(viewer, layout.fallback());
+        steps.settle();
+        assertThat(steps.pages().current(viewer).orElseThrow().body()).contains("1 / 4");
     }
 
     @ParameterizedTest
@@ -346,6 +349,9 @@ class BackupPreviewGUITest {
         var root = (Node.Stack<?>) ((com.ultikits.ultitools.ui.layout.UiComponent<?>) layout.root()).build(scope);
         var cell = root.layers().stream().map(at -> at.child()).filter(Node.Target.class::isInstance)
             .map(Node.Target.class::cast).findFirst().orElseThrow();
+        var icon = (Node.Stack<?>) cell.child();
+        assertThat(icon.width()).isEqualTo(17);
+        assertThat(icon.height()).isEqualTo(16);
         var packed = GsonComponentSerializer.gson().serialize(messages.render(cell.hint(), viewer));
         var body = ((Choice<?>) layout.fallback()).body().stream().map(t -> messages.render(t, viewer))
             .filter(c -> c.hoverEvent() != null).findFirst().orElseThrow();
