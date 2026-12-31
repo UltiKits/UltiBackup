@@ -39,7 +39,7 @@ The compact panel uses `backup.panel.title/count/count_one/empty/save/detail/wor
 
 ### 自定义翻译
 
-紧凑面板的标题、字段、备份原因和相对时间使用 `backup.panel.title/count/count_one/empty/save/detail/world/position/level`, `backup.panel.death/quit/manual/admin/auto` and `backup.panel.hint/now/minutes/hours/days`。确认标题和操作使用 `backup.panel.restore_title/restore/cross_title/cross/force_title/force/warning/delete_title/delete/delete_warning`。斜线分隔的各键共用 `backup.panel.` 前缀。普通对话框沿用原有对话框键，退出按钮使用 `backup.panel.leave`。
+紧凑面板的标题、字段、备份原因和相对时间使用 `backup.panel.title/count/count_one/empty/save/detail/world/position/level`、`backup.panel.death/quit/manual/admin/auto` 和 `backup.panel.hint/now/minutes/hours/days`。确认标题和操作使用 `backup.panel.restore_title/restore/cross_title/cross/force_title/force/warning/delete_title/delete/delete_warning`。斜线分隔的各键共用 `backup.panel.` 前缀。普通对话框沿用原有对话框键，退出按钮使用 `backup.panel.leave`。
 
 ## [4.0.2] - 2026-12-26
 
