@@ -5,21 +5,41 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.0.0] - 2026-12-31
 
-### Changed
+Requires UltiTools-API 7.15.0 or later. Upgrade the framework first, then stop the server, back up your settings and data, replace the UltiBackup JAR and start the server. Keep your 4.0.2 settings and existing backups as they are. If you are upgrading from before 4.0.0, start with the 4.0.0 upgrade notes. Review the 4.0.1 changes and the 4.0.2 restore permissions if you skipped those releases.
 
-- For custom translations, the compact panel uses `backup.panel.title/count/empty/save/detail/world/position/level`, `backup.panel.death/quit/manual/admin/auto` and `backup.panel.hint/now/minutes/hours/days` for headings, fields, reasons and age. Confirmation headings and actions use `backup.panel.restore_title/restore/cross_title/cross/force_title/force/warning/delete_title/delete/delete_warning`. Each slash separates keys with the same `backup.panel.` prefix. Plain dialogs keep the previous keys and use `backup.panel.leave` for the exit button.
-- 自定义翻译时，面板的标题、字段、备份原因、相对时间及确认操作使用上列 `backup.panel.` 键。普通对话框沿用原键，退出键使用 `backup.panel.leave`。
+### Backup browser and confirmations
 
-- The backup browser and confirmations share a winter landscape header. The list shows backup age beside the date or in the tooltip. Restore and delete pages identify the backup and put Cancel first, including in plain dialogs.
-- 备份浏览器和确认页统一使用雪景页眉。列表在日期旁或提示中显示备份距今多久。恢复和删除前会显示备份信息，面板和普通对话框都把取消放在首位。
+- The new dialog shows eight backups per page. The date or its tooltip shows how long ago each backup was made. Open a backup’s details to preview its contents in a read-only chest.
+- Restoring or deleting a backup from the menu always requires confirmation. Both the panel and the plain dialog identify the backup and put Cancel first.
+- Forced and cross-world restore dialogs list what will be replaced and warn if the checksum fails. The inventory is replaced. Armor, off-hand items, ender chest contents and experience are replaced only if saved and enabled. Cross-world dialogs name both worlds in the body. Confirmations expire after ten minutes.
 
-- Requires UltiTools-API 7.15.0 or later. The browser shows eight backups per page, with details and a read-only chest preview. Menu restores and deletions require confirmation. Cross-world confirmations list both worlds in the body.
-- 最低框架版本升至 UltiTools-API 7.15.0。每页显示八份备份，详情页可打开只读箱子预览。菜单恢复和删除均需确认，跨世界确认正文列出来源和目标世界。
+### Optional resource pack
 
-- Forced and cross-world restores now use a confirmation dialog. It describes what will be replaced, shows any checksum warning and expires after ten minutes.
-- 强制恢复和跨世界恢复改用确认对话框，说明将替换的内容，校验失败时显示警告。十分钟后对话框自动失效。
+The backup browser and confirmation panels share a winter landscape header. Players may be asked to accept the pack on a future join. If they decline, they can still use plain dialogs. To disable the panels, set `dialog-panel.mode` to `"off"` in the framework configuration.
+
+### Custom translations
+
+The compact panel uses `backup.panel.title/count/count_one/empty/save/detail/world/position/level`, `backup.panel.death/quit/manual/admin/auto` and `backup.panel.hint/now/minutes/hours/days` for headings, fields, reasons and age. Confirmation headings and actions use `backup.panel.restore_title/restore/cross_title/cross/force_title/force/warning/delete_title/delete/delete_warning`. Each slash separates keys with the same `backup.panel.` prefix. Plain dialogs retain the existing dialog keys and use `backup.panel.leave` for the exit button.
+
+### 升级说明
+
+需要 UltiTools-API 7.15.0 或更高版本。先升级框架，再停服、备份配置和数据、替换 UltiBackup JAR，最后启动服务器。4.0.2 的配置和已有备份可原样保留。从 4.0.0 以前的版本升级，请先读 4.0.0 的升级说明。如果跳过了 4.0.1 或 4.0.2，请一并阅读对应版本的变更，尤其是 4.0.2 的恢复权限要求。
+
+### 备份浏览与操作确认
+
+- 新对话框每页显示八份备份，日期旁或悬停提示中会显示备份距今多久。在详情页可打开只读箱子，预览备份内容。
+- 从菜单恢复或删除备份都需要确认。面板和普通对话框都会标明所选备份，并把“取消”放在首位。
+- 强制恢复和跨世界恢复的确认框会列出将替换的内容，校验失败时还会显示警告。恢复会替换当前背包。护甲、副手、末影箱和经验只有在备份包含相应内容且已启用对应选项时才会替换。跨世界确认框正文会列出来源和目标世界。确认框十分钟后失效。
+
+### 可选材质包
+
+备份浏览和确认面板共用雪景页眉。玩家以后进服时可能会收到材质包询问，拒绝后仍可使用普通对话框。要关闭面板，请在框架配置中将 `dialog-panel.mode` 设为 `"off"`。
+
+### 自定义翻译
+
+紧凑面板的标题、字段、备份原因和相对时间使用 `backup.panel.title/count/count_one/empty/save/detail/world/position/level`, `backup.panel.death/quit/manual/admin/auto` and `backup.panel.hint/now/minutes/hours/days`。确认标题和操作使用 `backup.panel.restore_title/restore/cross_title/cross/force_title/force/warning/delete_title/delete/delete_warning`。斜线分隔的各键共用 `backup.panel.` 前缀。普通对话框沿用原有对话框键，退出按钮使用 `backup.panel.leave`。
 
 ## [4.0.2] - 2026-12-26
 
