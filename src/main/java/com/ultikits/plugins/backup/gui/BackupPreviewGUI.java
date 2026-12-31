@@ -12,18 +12,18 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
-import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import java.nio.charset.StandardCharsets;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.block.ShulkerBox;
 import net.kyori.adventure.text.TranslatableComponent;
-import net.kyori.adventure.text.TextComponent;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
@@ -69,7 +69,7 @@ public class BackupPreviewGUI {
         var origin = viewer.getWorld();
         var initial = load(viewer, row, new Page(Section.INVENTORY, 0));
         if (initial == null) return null;
-        var pages = UiPage.of(initial).<Page>view(state -> view(viewer, row, state)).onAsync((state, page) -> {
+        return UiPage.of(initial).<Page>view(state -> view(viewer, row, state)).onAsync((state, page) -> {
             if (viewer.getWorld() != origin || !allowed(viewer, row)) return CompletableFuture.completedFuture(UiPage.end());
             return CompletableFuture.supplyAsync(() -> backupService.getBackup(row.getId()), scheduler.async())
                 .thenApplyAsync(current -> {
@@ -80,19 +80,7 @@ public class BackupPreviewGUI {
                     }
                     return java.util.Optional.ofNullable(load(viewer, row, page));
                 }, scheduler.global());
-        });
-        var session = pages.show(ui, viewer);
-        session.result().thenAcceptAsync(result -> {
-            if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.UNSUPPORTED
-                    && viewer.getWorld() == origin && allowed(viewer, row)) {
-                var slots = ui.container(ContainerSpec.template(DISPLAY_SLOTS).build());
-                slots.setReadOnly(true);
-                slots.load(contents(initial.content, Section.INVENTORY));
-                var chest = ui.show(viewer, grid(slots, row, initial, pages));
-                chest.result().thenRun(slots::end);
-            }
-        }, scheduler.entity(viewer));
-        return session;
+        }).show(ui, viewer);
     }
 
     private State load(Player viewer, BackupMetadata row, Page page) {
@@ -134,16 +122,8 @@ public class BackupPreviewGUI {
         return Arrays.stream(items).map(item -> item == null ? ItemStack.empty() : item).toList();
     }
 
-    private Text tabLabel(Section section) {
-        return message(section.label);
-    }
-
-    private Text reason(BackupMetadata row) {
-        return message(row.getReasonKey());
-    }
-
     private Text plainReason(BackupMetadata row, Player viewer) {
-        var reason = reason(row);
+        var reason = Text.of(messages.key(row.getReasonKey()));
         return Text.plain(PlainTextComponentSerializer.plainText().serialize(messages.render(reason, viewer)));
     }
 
@@ -165,7 +145,7 @@ public class BackupPreviewGUI {
             .cancel(message("backup.preview.close"));
         var labels = new java.util.EnumMap<Section, Text>(Section.class);
         for (Section section : Section.values()) {
-            var label = tabLabel(section);
+            var label = message(section.label);
             if (section == selected) label = Text.literal(Component.text("✓ ").append(messages.render(label, viewer)));
             labels.put(section, label);
             plain.option(Page.tab(section), label);
@@ -176,11 +156,12 @@ public class BackupPreviewGUI {
         for (int i : slots) {
             Text slot = selected == Section.ARMOR && i == 44 ? message("backup.preview.offhand")
                 : Text.plain(String.format(Locale.ROOT, "%02d", i + 1));
-            var hint = describe(viewer, items.get(i), slot);
-            hints.put(i, hint);
+            var item = items.get(i);
+            var hint = describe(viewer, item, slot);
+            hints.put(i, safe(hint, true));
             if (visible.contains(i)) {
-                String label = plain(hint).lines().findFirst().orElse("");
-                plain.addBody(Text.literal(Component.text(shortLabel(label)).hoverEvent(hint)));
+                var label = safe(label(viewer, item, slot, true), false);
+                plain.addBody(Text.literal(label.hoverEvent(hint)));
             }
         }
         Text number = Text.plain((index + 1) + " / " + total);
@@ -190,7 +171,8 @@ public class BackupPreviewGUI {
         if (index > 0) plain.option(new Page(selected, index - 1), previous);
         if (index + 1 < total) plain.option(new Page(selected, index + 1), next);
         // Avoid sending one enormous panel for inventories full of named container contents.
-        if (hints.values().stream().mapToLong(h -> plain(h).getBytes(java.nio.charset.StandardCharsets.UTF_8).length).sum() > 24000)
+        if (hints.values().stream().mapToLong(BackupPreviewGUI::bytes).sum() > 24000
+                || hints.values().stream().anyMatch(h -> PlainTextComponentSerializer.plainText().serialize(h).length() > 256))
             return plain.build();
         return SnowPanel.page(title, plain.build(), scope -> {
             var p = new SnowPanel<Page>(scope, 288, 162);
@@ -235,19 +217,35 @@ public class BackupPreviewGUI {
                     cell.label(left, 12, amount, SMALL, WHITE, false);
                 }
                 var hint = hints.get(source);
-                p.canvas.at(x, y, Node.hover(Text.plain(type(item)), Text.literal(hint), cell.canvas.build()));
+                p.canvas.at(x, y, Node.hover(Text.plain(String.valueOf(source + 1)), Text.literal(hint), cell.canvas.build()));
             }
             return p.canvas.build();
         });
     }
 
-    Component describe(Player viewer, ItemStack item, Text slot) {
+    private Component label(Player viewer, ItemStack item, Text slot, boolean brief) {
         var meta = item.getItemMeta();
         var name = meta.hasDisplayName() ? meta.displayName() : meta.hasItemName() ? meta.itemName() : null;
-        String type = type(item);
-        var text = Component.text().append(messages.render(slot, viewer)).append(Component.text(" · " + item.getAmount() + " × "))
-            .append(Component.text(type));
-        if (name != null) text.append(Component.text(" · ")).append(name);
+        var text = Component.text();
+        if (slot != null) text.append(messages.render(slot, viewer)).append(Component.text(" · "));
+        text.append(Component.text(item.getAmount() + " × ")).append(Component.translatable(item.getType().translationKey()));
+        if (name != null) {
+            if (brief) {
+                String raw = PlainTextComponentSerializer.plainText().serialize(name);
+                if (raw.codePointCount(0, raw.length()) > 40)
+                    name = name instanceof net.kyori.adventure.text.TextComponent literal
+                        && literal.content().codePointCount(0, literal.content().length()) > 40
+                        ? Component.text(literal.content().substring(0, literal.content().offsetByCodePoints(0, 40)) + "...", literal.style())
+                        : Component.text("...");
+            }
+            text.append(Component.text(" · ")).append(name);
+        }
+        return text.build();
+    }
+
+    Component describe(Player viewer, ItemStack item, Text slot) {
+        var meta = item.getItemMeta();
+        var text = Component.text().append(label(viewer, item, slot, false));
         if (meta instanceof Damageable damage) {
             int max = damage.hasMaxDamage() ? damage.getMaxDamage() : item.getType().getMaxDurability();
             if (max > 0) text.append(Component.text(" · " + (max - damage.getDamage()) + "/" + max));
@@ -262,90 +260,39 @@ public class BackupPreviewGUI {
                 .append(Component.text(" " + (effect.getAmplifier() + 1) + " · " + effect.getDuration() / 20 + "s")));
         }
         if (meta.hasLore()) meta.lore().forEach(line -> text.appendNewline().append(line));
-        if (meta instanceof BundleMeta bundle) bundle.getItems().forEach(child -> appendItem(text, child));
+        List<ItemStack> contents = List.of();
+        if (meta instanceof BundleMeta bundle) contents = bundle.getItems();
         if (meta instanceof BlockStateMeta block && block.hasBlockState() && block.getBlockState() instanceof ShulkerBox box)
-            Arrays.stream(box.getSnapshotInventory().getContents()).forEach(child -> appendItem(text, child));
-        return Component.text(plain(text.build()));
-    }
-
-    private static void appendItem(TextComponent.Builder text, ItemStack child) {
-        if (child == null || child.isEmpty()) return;
-        text.appendNewline().append(Component.text("  " + child.getAmount() + " × " + type(child)));
-        var meta = child.getItemMeta();
-        if (meta.hasDisplayName()) text.append(Component.text(" · ")).append(meta.displayName());
-        else if (meta.hasItemName()) text.append(Component.text(" · ")).append(meta.itemName());
-    }
-
-    private static String type(ItemStack item) {
-        return item.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
-    }
-
-    // Never flatten client translation keys or carry saved interactions/decorations into a panel.
-    private static String plain(Component value) {
-        if (value instanceof TextComponent text && value.children().isEmpty()) return text.content();
-        var result = new StringBuilder();
-        if (value instanceof TranslatableComponent translated) {
-            String key = translated.key();
-            result.append(translated.fallback() != null ? translated.fallback()
-                : key.substring(key.lastIndexOf('.') + 1).replace('_', ' '));
-            for (var arg : translated.arguments())
-                result.append(' ').append(arg.value() instanceof Component c ? plain(c) : arg.value());
-        } else {
-            result.append(PlainTextComponentSerializer.plainText().serialize(value.children(List.of())));
+            contents = Arrays.stream(box.getSnapshotInventory().getContents()).filter(i -> i != null && !i.isEmpty()).toList();
+        int budget = 2400;
+        for (int i = 0; i < contents.size(); i++) {
+            var child = contents.get(i);
+            var line = safe(label(viewer, child, null, false), false);
+            if ((budget -= bytes(line)) < 0) {
+                text.appendNewline().append(Component.translatable("container.shulkerBox.more",
+                    Component.text(contents.size() - i)));
+                break;
+            }
+            text.appendNewline().append(line);
         }
-        value.children().forEach(child -> result.append(plain(child)));
-        return result.toString();
+        return safe(text.build(), false);
     }
 
-    private static String shortLabel(String value) {
-        int width = 0;
-        for (int i = 0; i < value.length();) {
-            int cp = value.codePointAt(i);
-            width += cp < 128 ? 6 : 12;
-            if (width > 180) return value.substring(0, i) + "...";
-            i += Character.charCount(cp);
-        }
-        return value;
+    private static int bytes(Component value) {
+        return GsonComponentSerializer.gson().serialize(value).getBytes(StandardCharsets.UTF_8).length;
     }
 
-    private Grid grid(SlotContainer slots, BackupMetadata row, State state, UiPage<State, Page> pages) {
-        var content = state.content;
-        var selected = state.page.section;
-        Grid.Builder grid = Grid.builder(message("backup.preview.title", Arg.string("time", row.getFormattedTime())), 6);
-        grid.bindRange(0, 0, DISPLAY_SLOTS, slots, 0, BindingMode.VIEW);
-        ItemSpec filler = ItemSpec.builder(Material.GRAY_STAINED_GLASS_PANE).name(Text.plain(" ")).build();
-        for (int column = 0; column < 9; column++) {
-            grid.set(GridSlot.of(5, column), GridItem.of(filler));
+    // Keep the client's translations and colors, including nested translation arguments.
+    private static Component safe(Component value, boolean packed) {
+        value = value.clickEvent(null).hoverEvent(null).insertion(null);
+        if (packed) {
+            for (var style : List.of(TextDecoration.ITALIC, TextDecoration.UNDERLINED, TextDecoration.STRIKETHROUGH))
+                if (value.hasDecoration(style)) value = value.decoration(style, false);
         }
-        for (Section section : Section.values()) {
-            Material material = section == selected ? Material.LIME_STAINED_GLASS_PANE : Material.WHITE_STAINED_GLASS_PANE;
-            grid.set(5, section.ordinal(), ItemSpec.builder(material).name(tabLabel(section)).build(), click -> {
-                var session = click.session();
-                pages.on(state, Page.tab(section)).thenAccept(next -> {
-                    if (!session.isOpen()) return;
-                    if (next.isEmpty()) {
-                        session.close();
-                        return;
-                    }
-                    slots.load(contents(next.get().content, section));
-                    session.update(grid(slots, row, next.get(), pages));
-                });
-            });
-        }
-        if (IntStream.range(0, DISPLAY_SLOTS).allMatch(i -> slots.get(i).isEmpty()))
-            grid.set(GridSlot.of(5, 6), GridItem.of(ItemSpec.builder(Material.BARRIER).name(message("backup.preview.empty")).build()));
-        grid.set(GridSlot.of(5, 4), GridItem.of(ItemSpec.builder(Material.PAPER)
-            .name(message("backup.preview.info"))
-            .lore(List.of(message("backup.preview.info_time", Arg.string("time", row.getFormattedTime())),
-                message("backup.preview.info_reason", Arg.text("reason", reason(row))),
-                content.isExperienceCaptured()
-                    ? message("backup.preview.info_level", Arg.number("level", content.getExpLevel()))
-                    : message("backup.preview.info_level_not_saved"),
-                message("backup.preview.info_world", Arg.text("world", BackupGUI.worldOf(messages, row)))))
-            .build()));
-        grid.set(5, 8, ItemSpec.builder(Material.RED_STAINED_GLASS_PANE)
-            .name(message("backup.preview.close")).build(), click -> click.session().close());
-        return grid.build();
+        if (value instanceof TranslatableComponent t && !t.arguments().isEmpty())
+            value = t.arguments(t.arguments().stream().map(arg ->
+                arg.value() instanceof Component c ? safe(c, packed) : arg).toList());
+        return value.children(value.children().stream().map(child -> safe(child, packed)).toList());
     }
 
     private Text message(String path, Arg... arguments) {

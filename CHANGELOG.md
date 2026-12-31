@@ -7,8 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- Preview all 36 inventory slots in a read-only grid with the hotbar at the bottom. The standard dialog lists nine stacks per page. Clients without dialogs can select a timestamp in a read-only chest. Tabs and pages recheck access. Standard restore warnings use white text.
-- 备份预览面板一次显示 36 格，快捷栏在底部。普通对话框每页九组物品。不支持对话框时可从只读箱子选择备份时间。切换页签和翻页时重新检查权限。普通对话框中的恢复警告改用白字。
+- Preview all 36 inventory slots in a read-only grid with the hotbar at the bottom. The standard dialog lists nine stacks per page. Item hints retain translations and custom colors. Tabs and pages recheck access. Standard restore warnings use white text.
+- 备份预览面板一次显示 36 格，快捷栏在底部。普通对话框每页九组物品。悬停提示保留物品译名和自定义颜色。切换页签和翻页时重新检查权限。普通对话框中的恢复警告改用白字。
 
 ## [5.0.0] - 2026-12-31
 

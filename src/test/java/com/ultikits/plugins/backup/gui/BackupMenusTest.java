@@ -128,12 +128,12 @@ class BackupMenusTest {
         steps.hit("preview-");
         assertThat(steps.keys()).contains("tab-ARMOR");
         time.advanceTicks(2);
-        assertThat(steps.hints()).contains("01 · 3 × diamond");
+        assertThat(steps.hints()).contains("01 · 3 × item.minecraft.diamond");
         assertThat(steps.keys()).containsExactly("tab-INVENTORY", "tab-ARMOR", "tab-ENDER_CHEST");
         steps.hit("tab-ARMOR");
-        assertThat(steps.hints()).contains("04 · 1 × iron helmet · 165/165", "Off-hand · 1 × shield · 336/336");
+        assertThat(steps.hints()).contains("04 · 1 × item.minecraft.iron_helmet · 165/165", "Off-hand · 1 × item.minecraft.shield · 336/336");
         steps.hit("tab-ENDER_CHEST");
-        assertThat(steps.hints()).contains("03 · 7 × emerald");
+        assertThat(steps.hints()).contains("03 · 7 × item.minecraft.emerald");
         steps.pages().close(owner);
         steps.settle();
         assertThat(steps.pages().current(owner)).isEmpty();

@@ -13,8 +13,6 @@ import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
-import com.ultikits.ultitools.item.ItemSpec;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -123,41 +121,7 @@ public class BackupGUI {
                     return;
                 }
                 session = UiPage.of(state).<Object>view(this::view).onAsync(this::act).show(ui, viewer);
-                session.result().thenAcceptAsync(result -> {
-                    if (result instanceof UiResult.Closed<?> closed && closed.reason() == CloseReason.UNSUPPORTED
-                            && active(false)) session = ui.show(viewer, legacy(state.rows, 0));
-                }, scheduler.entity(viewer));
             }, scheduler.global());
-        }
-
-        // The details dialog itself is unavailable on these clients. Offer only preview selection.
-        Grid legacy(List<BackupMetadata> rows, int page) {
-            var grid = Grid.builder(message("backup.gui.title", Arg.string("player", name)), 2);
-            if (rows.isEmpty()) grid.set(GridSlot.of(0, 4), GridItem.of(ItemSpec.builder(Material.PAPER)
-                .name(message("backup.gui.empty")).build()));
-            for (int i = 0; i < 9 && page * 9 + i < rows.size(); i++) {
-                var row = rows.get(page * 9 + i);
-                grid.set(0, i, ItemSpec.builder(Material.PAPER).name(Text.plain(row.getFormattedTime()))
-                    .lore(List.of(reason(row), message("backup.gui.preview"))).build(), click -> {
-                        if (!active(false)) { click.session().close(); return; }
-                        CompletableFuture.supplyAsync(() -> backupService.getBackup(row.getId()), scheduler.async())
-                            .thenAcceptAsync(current -> {
-                                if (!click.session().isOpen() || !active(false)) return;
-                                if (!row.equals(current)) { send(viewer, "backup.message.not_found"); return; }
-                                click.session().close();
-                                preview.open(viewer, row);
-                            }, scheduler.global());
-                    });
-            }
-            for (int next : new int[]{page - 1, page + 1}) {
-                if (next < 0 || next * 9 >= rows.size()) continue;
-                grid.set(1, next < page ? 0 : 8, ItemSpec.builder(Material.ARROW)
-                    .name(next < page ? message("backup.gui.previous_page") : message("backup.gui.next_page")).build(), click -> {
-                        if (active(false)) click.session().update(legacy(rows, next));
-                        else click.session().close();
-                    });
-            }
-            return grid.build();
         }
 
         CompletionStage<State> load(int page, Text status) {
