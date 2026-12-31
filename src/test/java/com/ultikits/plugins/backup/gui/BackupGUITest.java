@@ -60,6 +60,22 @@ class BackupGUITest {
         }
     }
 
+    private String plainCount;
+
+    @ParameterizedTest
+    @CsvSource({"0,0 saves,0 backups", "1,1 save,1 backup", "2,2 saves,2 backups"})
+    void englishBackupCounts(int count, String panel, String plain, ServerMock server, TestDialogs pages) {
+        var viewer = server.addPlayer("Tester1");
+        viewer.setOp(true);
+        viewer.setLocale(Locale.ENGLISH);
+        for (int i = 0; i < count; i++) assertThat(backups.createBackup(viewer, "MANUAL")).isNotNull();
+        browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+        new DialogSteps(pages, new TestTime(server), viewer).settle();
+        org.junit.jupiter.api.Assertions.assertAll(
+            () -> assertThat(pages.layout(viewer).orElseThrow().lines()).contains("Tester1   /   " + panel),
+            () -> assertThat(plainCount).isEqualTo(plain));
+    }
+
     @BeforeEach
     void inspectDrawings() throws Exception {
         var field = BackupGUI.class.getDeclaredField("ui");
@@ -75,6 +91,9 @@ class BackupGUITest {
         return UiPage.of(page.initial()).<A>view(state -> {
             var layout = (Layout<? extends A>) page.view(state);
             var scope = TestLayout.scope(layout, viewer.locale(), text -> messages.render(text, viewer));
+            if (layout.fallback() instanceof Choice<?> choice && !choice.body().isEmpty()) {
+                plainCount = scope.plain(choice.body().getFirst());
+            }
             var root = (Node.Stack<?>) ((UiComponent<?>) layout.root()).build(scope);
             assertThat(root.width()).isEqualTo(288);
             assertThat(root.height()).isLessThanOrEqualTo(162);
