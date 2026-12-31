@@ -24,6 +24,8 @@ final class SnowPanel<A> {
     static <A> Layout<A> page(Text title, Choice<A> plain, UiComponent<A> drawing) {
         return Layout.<A>builder(title).theme(Theme.DARK).noTitle()
             .style(LayoutPart.PLATE, (style, state) -> style.fill(INK).border(0x57647d))
+            .style(LayoutPart.LEAVE, (style, state) -> style.fill(CARD).textColor(MUTED)
+                .border(0x0d1120).borderWidth(1).radius(0).bold(false))
             .fallback(plain).root(drawing).build();
     }
 
@@ -88,8 +90,10 @@ final class SnowPanel<A> {
         c.label(16, 4, Text.plain(stamp.substring(split + 1)), MEDIUM, death ? GOLD : WHITE, true);
         c.label(16, 13, date, SMALL, MUTED, false);
         c.right(w - 7, 4, reason, BODY, death ? GOLD : MUTED, false);
-        if (scope.width(date, SMALL, false) + scope.width(age, SMALL, false) <= w - 27) {
-            c.right(w - 7, 13, age, SMALL, MUTED, false);
+        // The two-column cards keep the age in the hint. A full row has room beside the date.
+        int ageX = 16 + scope.width(date, SMALL, false) + 10;
+        if (w == 288 && ageX + scope.width(age, SMALL, false) <= w - 7) {
+            c.label(ageX, 13, age, SMALL, MUTED, false);
         }
         canvas.at(index % 2 * 146, 32 + index / 2 * 27,
             Node.target(Text.plain(stamp), action, c.canvas.build()).key("row-" + row.getId()).hint(hint));

@@ -199,22 +199,34 @@ public class ForceRestoreConfirmPage {
                 p.rect(9, 69, 2, 1, RED);
                 p.label(22, 63, message("backup.panel.warning"), BODY, RED, false);
             }
+            int replacementY = 99;
             if (otherWorld) {
                 Text from = clean(scope.plain(BackupGUI.worldOf(messages, row)));
                 Text to = clean(world);
-                if (scope.width(from, BODY, false) <= 48 && scope.width(to, BODY, false) <= 130) {
-                    p.label(6, 81, message("backup.panel.cross"), BODY, GOLD, false);
-                    p.label(83, 81, from, BODY, WHITE, false);
-                    p.arrow(136, 83, true, GOLD);
-                    p.label(149, 81, to, BODY, WHITE, false);
+                Text cross = message("backup.panel.cross");
+                int fromWidth = scope.width(from, BODY, false);
+                int toWidth = scope.width(to, BODY, false);
+                // Keep the preferred positions, then use the spare space on either side of the arrow.
+                int minStart = 6 + scope.width(cross, BODY, false) + 8;
+                int maxArrow = 282 - toWidth - 13;
+                int start = Math.min(83, maxArrow - fromWidth - 5);
+                if (start >= minStart) {
+                    int arrow = Math.clamp(136, start + fromWidth + 5, maxArrow);
+                    p.label(6, 81, cross, BODY, GOLD, false);
+                    p.label(start, 81, from, BODY, WHITE, false);
+                    p.arrow(arrow, 83, true, GOLD);
+                    p.label(arrow + 13, 81, to, BODY, WHITE, false);
                 } else {
-                    p.label(6, 81, message("backup.confirm.world_from", Arg.text("world", from)), SMALL, GOLD, false);
-                    p.label(6, 90, message("backup.confirm.world_to", Arg.text("world", to)), SMALL, WHITE, false);
+                    Text source = message("backup.confirm.world_from", Arg.text("world", from));
+                    Text destination = message("backup.confirm.world_to", Arg.text("world", to));
+                    p.label(6, 81, Text.plain(scope.plain(source).strip()), SMALL, GOLD, false);
+                    p.label(6, 90, Text.plain(scope.plain(destination).strip()), SMALL, WHITE, false);
+                    replacementY = 108;
                 }
             }
             String[] lines = scope.plain(message("backup.confirm.replaces")).split("\\R");
             for (int i = 0; i < lines.length; i++) {
-                p.label(6, i == 0 ? 99 : 108 + i * 9, Text.plain(lines[i]), BODY, i == 0 ? WHITE : MUTED, false);
+                p.label(6, i == 0 ? replacementY : 108 + i * 9, Text.plain(lines[i]), BODY, i == 0 ? WHITE : MUTED, false);
             }
             p.button(0, 141, original.no(), Kind.CANCEL, "cancel-" + row.getId(), false, original.no());
             p.button(147, 141, message("backup.panel.force"), Kind.FORCE, "force-" + row.getId(), true, original.summary());

@@ -15,6 +15,8 @@ import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.testkit.ui.TestLayout;
+import com.ultikits.ultitools.ui.Layout;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
@@ -77,6 +79,27 @@ class ForceRestoreConfirmPageTest {
         row = rowFor(target);
         drain(viewer);
         drain(target);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"world_nether,world", "world,world_nether"})
+    void bothDirectionsShareOneWorldRow(String from, String to) {
+        assertThat(worldLines(from, to)).containsSubsequence("Cross-world", from, to);
+    }
+
+    @Test
+    void longWorldNamesRetainBothEndpoints() {
+        String from = "W".repeat(20) + "_1";
+        String to = "W".repeat(20) + "_2";
+        assertThat(worldLines(from, to)).containsSubsequence("Backup made in world: " + from,
+            "Restoring into world: " + to, "This replaces the current inventory.");
+    }
+
+    private List<String> worldLines(String from, String to) {
+        row.setWorldName(from);
+        var page = (Layout<Boolean>) confirmation.prompt(row, to, false, true);
+        var scope = TestLayout.scope(page, Locale.ENGLISH, text -> messages.render(text, viewer));
+        return TestLayout.record(page, scope).lines();
     }
 
     @Test

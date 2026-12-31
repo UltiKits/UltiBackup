@@ -50,6 +50,8 @@ class BackupGUITest {
             language.equals("en") ? "Corrupt backup. Checksum failed." : "备份已损坏，校验失败",
             language.equals("en") ? "lose items" : "丢失物品");
         assertThat(body).contains(language.equals("en") ? "inventory. Armor" : "背包。 护甲");
+        assertThat(confirm.body()).containsSubsequence(language.equals("en") ? "Cross-world" : "跨世界恢复",
+            "OldWorld East", viewer.getWorld().getName());
         assertThat(body).contains("OldWorld East").doesNotContain("⚠", "§");
         assertThat(confirm.body()).endsWith(language.equals("en") ? "Cancel" : "取消",
             language.equals("en") ? "Force restore" : "强制恢复");
@@ -91,7 +93,12 @@ class BackupGUITest {
         assertThat(pages.layout(viewer).orElseThrow().lines()).contains(language.equals("en") ? "Backups" : "背包备份");
         var lines = pages.layout(viewer).orElseThrow().lines();
         String[] stamp = rows.getFirst().getFormattedTime().split(" ");
-        assertThat(lines).contains(stamp[0], stamp[1], language.equals("en") ? "Just now" : "刚刚",
+        String age = language.equals("en") ? "Just now" : "刚刚";
+        assertThat(lines).doesNotContain(age);
+        assertThat(pages.layout(viewer).orElseThrow().targets())
+            .filteredOn(t -> t.key() != null && t.key().startsWith("row-"))
+            .hasSize(8).allMatch(t -> t.hint().contains(age));
+        assertThat(lines).contains(stamp[0], stamp[1],
             language.equals("en") ? "On death" : "死亡备份", language.equals("en") ? "Admin" : "管理员备份");
         assertThat(pages.current(viewer).orElseThrow().title()).contains(viewer.getName());
         assertThat(steps.keys()).contains("row-" + rows.getFirst().getId());
