@@ -27,6 +27,7 @@ public record DialogSteps(TestDialogs pages, TestTime time, Player viewer) {
     }
 
     public void answer(boolean yes) {
+        if (pages.layout(viewer).isPresent()) { hit(!yes ? "cancel-" : keys().getLast()); return; }
         pages.click(viewer, yes);
         settle();
     }

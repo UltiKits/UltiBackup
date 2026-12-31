@@ -9,6 +9,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- For custom translations, the compact panel uses `backup.panel.title/count/empty/save/detail/world/position/level`, `backup.panel.death/quit/manual/admin/auto` and `backup.panel.hint/now/minutes/hours/days` for headings, fields, reasons and age. Confirmation headings and actions use `backup.panel.restore_title/restore/cross_title/cross/force_title/force/warning/delete_title/delete/delete_warning`. Each slash separates keys with the same `backup.panel.` prefix. Plain dialogs keep the previous keys and use `backup.panel.leave` for the exit button.
+- 自定义翻译时，面板的标题、字段、备份原因、相对时间及确认操作使用上列 `backup.panel.` 键。普通对话框沿用原键，退出键使用 `backup.panel.leave`。
+
+- The backup browser and confirmations share a winter landscape header. The list shows backup age beside the date or in the tooltip. Restore and delete pages identify the backup and put Cancel first, including in plain dialogs.
+- 备份浏览器和确认页统一使用雪景页眉。列表在日期旁或提示中显示备份距今多久。恢复和删除前会显示备份信息，面板和普通对话框都把取消放在首位。
+
 - Requires UltiTools-API 7.15.0 or later. The browser shows eight backups per page, with details and a read-only chest preview. Menu restores and deletions require confirmation. Cross-world confirmations list both worlds in the body.
 - 最低框架版本升至 UltiTools-API 7.15.0。每页显示八份备份，详情页可打开只读箱子预览。菜单恢复和删除均需确认，跨世界确认正文列出来源和目标世界。
 

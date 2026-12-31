@@ -82,7 +82,9 @@ class BackupReasonDisplayTest {
         steps.hit("row-");
         var expected = messages.render(Text.of(messages.key("backup.gui.reason"),
             Arg.text("reason", Text.of(messages.key("backup.reason.death")))), viewer);
-        assertThat(pages.layout(viewer).orElseThrow().lines()).contains("Reason: Death Backup");
+        var detail = pages.layout(viewer).orElseThrow();
+        assertThat(detail.lines()).contains("On death");
+        assertThat(detail.targets()).anyMatch(t -> "Death Backup".equals(t.hint()));
         assertThat(PlainTextComponentSerializer.plainText().serialize(expected)).isEqualTo("Reason: Death Backup");
     }
 
