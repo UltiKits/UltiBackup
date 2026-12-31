@@ -6,6 +6,9 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.layout.*;
 import org.bukkit.Material;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static com.ultikits.ultitools.ui.layout.FontSize.*;
 
 /** Coordinates are panel pixels. Text baselines share the nine-pixel grid. */
@@ -15,6 +18,7 @@ final class SnowPanel<A> {
     private static final Node<?> LANDSCAPE = landscape();
     private static final Node<?> HOURGLASS = hourglass();
     private final int height;
+    private int listTop = 32;
     final Canvas.Builder<A> canvas;
     final BuildScope scope;
 
@@ -40,6 +44,55 @@ final class SnowPanel<A> {
         canvas.at(x, y, Shape.rectangle().width(w).height(h).radius(1).fill(color).build());
     }
 
+    static String clean(String value) {
+        return value.replaceAll("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])", "").replaceAll("\\R", " ");
+    }
+
+    Text fit(Text text, int width, FontSize size, boolean bold) {
+        String value = clean(scope.plain(text));
+        Text plain = Text.plain(value);
+        if (scope.width(plain, size, bold) <= width) return plain;
+        int end = 0;
+        while (end < value.length()) {
+            int next = value.offsetByCodePoints(end, 1);
+            if (scope.width(Text.plain(value.substring(0, next) + "..."), size, bold) > width) break;
+            end = next;
+        }
+        return Text.plain(value.substring(0, end) + "...");
+    }
+
+    List<Text> wrap(String value, int width) {
+        var lines = new ArrayList<Text>();
+        for (int start = 0; start < value.length();) {
+            int end = start;
+            while (end < value.length()) {
+                int next = value.offsetByCodePoints(end, 1);
+                if (scope.width(Text.plain(value.substring(start, next)), SMALL, false) > width) break;
+                end = next;
+            }
+            if (end == start) throw new IllegalArgumentException("Glyph exceeds panel width");
+            lines.add(Text.plain(value.substring(start, end)));
+            start = end;
+        }
+        return lines;
+    }
+
+    void result(Text status) {
+        String value = clean(scope.plain(status)).replaceAll("[✔✖⚠]", "").strip();
+        var lines = wrap(value, 256);
+        // Six lines leave four rows of two-line cards. Longer overrides need the plain dialog.
+        if (lines.size() > 6) throw new IllegalArgumentException("Result exceeds the list panel");
+        int h = Math.max(27, lines.size() * 9);
+        listTop = h + 5;
+        tile(0, 0, 288, h, 0x223b59);
+        canvas.at(6, (h - 16) / 2, Node.icon(UiIcon.item(Material.EXPERIENCE_BOTTLE), 16));
+        int y = (h - lines.size() * 9) / 2;
+        for (Text line : lines) {
+            label(26, y, line, SMALL, WHITE, false);
+            y += 9;
+        }
+    }
+
     void label(int x, int y, Text text, FontSize size, int color, boolean bold) {
         canvas.at(x, y, Node.<A>text(text).size(size).color(color).bold(bold));
     }
@@ -50,8 +103,11 @@ final class SnowPanel<A> {
 
     @SuppressWarnings("unchecked") // Immutable decoration has no actions.
     void header(Text title, Text info) {
+        title = fit(title, 145, TITLE, true);
+        info = fit(info, 150, SMALL, false);
         tile(0, 0, 288, 26, 0x223b59);
         FontSize size = scope.width(info, BODY, false) + scope.width(title, TITLE, true) > 250 ? SMALL : BODY;
+        title = fit(title, 246 - scope.width(info, size, false), TITLE, true);
         int end = 281 - scope.width(info, size, false);
         if (end >= 185 && scope.width(title, TITLE, true) <= 80) {
             canvas.at(108, 0, (Node<A>) LANDSCAPE);
@@ -67,22 +123,24 @@ final class SnowPanel<A> {
         tile(0, 29, 288, 24, CARD);
         tile(7, 32, 16, 16, 0x605264);
         canvas.at(11, 36, Node.icon(UiIcon.head(java.util.UUID.fromString(row.getPlayerUuid())), 8));
-        label(28, 36, reason, BODY, "DEATH".equalsIgnoreCase(row.getBackupReason()) ? GOLD : WHITE, true);
+        label(28, 36, fit(reason, 105, BODY, true), BODY, "DEATH".equalsIgnoreCase(row.getBackupReason()) ? GOLD : WHITE, true);
         right(279, 36, Text.plain(row.getFormattedTime()), MEDIUM, WHITE, true);
     }
 
-    void warning(Text warning) {
-        tile(0, 59, 288, 17, 0x4a2a38);
-        rect(9, 64, 2, 4, RED);
-        rect(9, 69, 2, 1, RED);
-        label(22, 63, warning, scope.width(warning, BODY, false) > 260 ? SMALL : BODY, RED, false);
+    void warning(Text warning, int y) {
+        tile(0, y - 4, 288, 17, 0x4a2a38);
+        rect(9, y + 1, 2, 4, RED);
+        rect(9, y + 6, 2, 1, RED);
+        FontSize size = scope.width(warning, BODY, false) > 260 ? SMALL : BODY;
+        label(22, y, fit(warning, 260, size, false), size, RED, false);
     }
 
     @SuppressWarnings("unchecked")
     void empty(Text title, Text help) {
-        canvas.at(34, 42, (Node<A>) HOURGLASS);
-        label(120, 45, title, MEDIUM, WHITE, true);
-        label(120, 63, help, BODY, MUTED, false);
+        int y = Math.max(42, listTop);
+        canvas.at(34, y, (Node<A>) HOURGLASS);
+        label(120, y + 3, fit(title, 162, MEDIUM, true), MEDIUM, WHITE, true);
+        label(120, y + 21, fit(help, 162, BODY, false), BODY, MUTED, false);
     }
 
     private static Node<?> hourglass() {
@@ -118,32 +176,37 @@ final class SnowPanel<A> {
         b.tile(0, 0, w, 16, primary ? ICE : danger ? 0x60333f : kind == Kind.WEAK ? CARD : 0x38435c);
         b.rect(2, 0, w - 4, 1, primary ? 0xbaffff : danger ? RED : 0x57647d);
         b.rect(1, 15, w - 2, 1, primary ? 0x709bb5 : danger ? 0x44242d : kind == Kind.WEAK ? 0x1a1f2e : 0x283041);
+        label = fit(label, w - 6, BODY, primary);
         b.label((w - scope.width(label, BODY, primary)) / 2, 5, label, BODY,
             primary ? INK : danger ? 0xffcbc4 : kind == Kind.WEAK ? RED : WHITE, primary);
         canvas.at(x, height - 23, Node.target(label, action, b.canvas.build()).key(key).hint(hint));
     }
 
     void card(int index, int w, BackupMetadata row, Text reason, Text age, Text hint, A action) {
-        var c = new SnowPanel<A>(scope, w, 24);
+        int pitch = Math.min(27, (height - 22 - listTop) / 4);
+        int h = Math.min(24, pitch - 1);
+        int top = (h - 16) / 2;
+        var c = new SnowPanel<A>(scope, w, h);
         boolean death = "DEATH".equalsIgnoreCase(row.getBackupReason());
         int accent = death ? GOLD : ICE;
-        c.tile(0, 0, w, 24, death ? 0x433441 : CARD);
-        c.rect(7, 0, 1, 24, death ? GOLD : 0x637696);
+        c.tile(0, 0, w, h, death ? 0x433441 : CARD);
+        c.rect(7, 0, 1, h, death ? GOLD : 0x637696);
         c.rect(6, 7, 3, 3, accent);
         c.rect(5, 8, 5, 1, accent);
         c.rect(7, 6, 1, 5, accent);
         String stamp = row.getFormattedTime();
         int split = stamp.indexOf(' ');
         Text date = Text.plain(stamp.substring(0, split));
-        c.label(16, 4, Text.plain(stamp.substring(split + 1)), MEDIUM, death ? GOLD : WHITE, true);
-        c.label(16, 13, date, SMALL, MUTED, false);
-        c.right(w - 7, 4, reason, BODY, death ? GOLD : MUTED, false);
+        c.label(16, top, Text.plain(stamp.substring(split + 1)), MEDIUM, death ? GOLD : WHITE, true);
+        c.label(16, top + 9, date, SMALL, MUTED, false);
+        c.right(w - 7, top, fit(reason, w - 80, BODY, false), BODY, death ? GOLD : MUTED, false);
         // The two-column cards keep the age in the hint. A full row has room beside the date.
+        age = fit(age, 180, SMALL, false);
         int ageX = 16 + scope.width(date, SMALL, false) + 10;
         if (w == 288 && ageX + scope.width(age, SMALL, false) <= w - 7) {
-            c.label(ageX, 13, age, SMALL, MUTED, false);
+            c.label(ageX, top + 9, age, SMALL, MUTED, false);
         }
-        canvas.at(index % 2 * 146, 32 + index / 2 * 27,
+        canvas.at(index % 2 * 146, listTop + index / 2 * pitch,
             Node.target(Text.plain(stamp), action, c.canvas.build()).key("row-" + row.getId()).hint(hint));
     }
 

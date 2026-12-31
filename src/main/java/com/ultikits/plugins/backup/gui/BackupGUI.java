@@ -52,6 +52,12 @@ public class BackupGUI {
         return world == null || world.isBlank() ? Text.of(messages.key("backup.gui.world_unknown")) : Text.plain(world);
     }
 
+    static Text worldLabel(BuildScope scope, Messages messages, BackupMetadata row) {
+        String world = row.getWorldName();
+        return Text.plain(world == null || world.isBlank() ? clean(scope.plain(worldOf(messages, row)))
+            : world.replaceAll("\\R", " "));
+    }
+
     private sealed interface Action {}
     private record Page(int number) implements Action {}
     private record Select(BackupMetadata row) implements Action {}
@@ -86,8 +92,7 @@ public class BackupGUI {
         // Only canvas text needs flattening. Tooltips and plain dialogs retain the original.
         Text panel(Text value) {
             String plain = PlainTextComponentSerializer.plainText().serialize(messages.render(value, viewer));
-            return Text.plain(plain.replaceAll("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])", "")
-                .replaceAll("\\R", " "));
+            return Text.plain(clean(plain));
         }
 
         boolean connected() {
@@ -150,9 +155,9 @@ public class BackupGUI {
             plain.option(Button.CREATE, message("backup.gui.create_new"));
             return SnowPanel.page(panel(title), plain.build(), scope -> {
                 var p = new SnowPanel<Action>(scope, 288, visible.isEmpty() ? 117 : 162);
-                Text info = s.status == null ? message("backup.panel.count", Arg.string("player", name),
-                    Arg.number("count", s.rows.size())) : Text.plain(scope.plain(status).replaceAll("[✔✖⚠]", "").strip());
-                p.header(message("backup.panel.title"), info);
+                if (s.status != null) p.result(status);
+                else p.header(message("backup.panel.title"), message("backup.panel.count",
+                    Arg.string("player", name), Arg.number("count", s.rows.size())));
                 if (visible.isEmpty()) {
                     p.empty(message("backup.panel.empty"), message("backup.panel.save"));
                     p.button(68, 152, message("backup.gui.create_new"), Kind.PRIMARY, "create", Button.CREATE, status);
@@ -204,14 +209,14 @@ public class BackupGUI {
                 var p = new SnowPanel<Action>(scope, 288, 144);
                 p.header(title, Text.plain(backup.getPlayerName()));
                 p.summary(backup, confirmation.shortReason(backup));
-                p.label(8, 72, message("backup.panel.world"), BODY, MUTED, false);
-                Text level = message("backup.panel.level", Arg.number("level", backup.getExpLevel()));
+                p.label(8, 72, p.fit(message("backup.panel.world"), 48, BODY, false), BODY, MUTED, false);
+                Text level = p.fit(message("backup.panel.level", Arg.number("level", backup.getExpLevel())), 90, BODY, false);
                 int width = 212 - scope.width(level, BODY, false);
-                Text value = panel(worldOf(messages, backup));
+                Text value = worldLabel(scope, messages, backup);
                 p.canvas.at(60, 72, Node.hover(value, world, Node.<Action>stack(width, 10, List.of(
                     Node.at(0, 0, Node.<Action>text(value).size(BODY).color(WHITE).overflow(Node.Overflow.ELLIPSIS))))));
                 p.right(280, 72, level, BODY, ICE, false);
-                p.label(8, 90, message("backup.panel.position"), BODY, MUTED, false);
+                p.label(8, 90, p.fit(message("backup.panel.position"), 48, BODY, false), BODY, MUTED, false);
                 p.label(60, 90, Text.plain(position), BODY, WHITE, false);
                 p.rect(0, 109, 288, 1, 0x42506b);
                 p.button(0, 56, message("backup.gui.back"), Kind.QUIET, "back", Button.BACK, message("backup.gui.back"));

@@ -28,6 +28,7 @@ import org.bukkit.entity.Player;
 
 import java.lang.ref.WeakReference;
 import java.util.UUID;
+import java.util.List;
 import java.util.WeakHashMap;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -157,7 +158,10 @@ public class ForceRestoreConfirmPage {
         var plain = Choice.<Boolean>builder(message("backup.gui.delete_title")).theme(Theme.DARK)
             .summary(summary(row)).addBody(message("backup.gui.delete_warning"));
         return question(row, plain, message("backup.gui.delete"), message("backup.panel.delete_title"),
-            message("backup.panel.delete"), 108, false, p -> p.warning(message("backup.panel.delete_warning")));
+            message("backup.panel.delete"), 108, false, p -> {
+                heading(p, row, message("backup.panel.delete_title"), false);
+                p.warning(message("backup.panel.delete_warning"), 63);
+            });
     }
 
     private Layout<Boolean> question(BackupMetadata row, Choice.Builder<Boolean> plain, Text plainAction,
@@ -167,8 +171,6 @@ public class ForceRestoreConfirmPage {
             .option(ChoiceOption.builder(true, plainAction).tone(Tone.DANGER).build()).build();
         return SnowPanel.page(title, fallback, scope -> {
             var p = new SnowPanel<Boolean>(scope, 288, height);
-            p.header(title, Text.plain(row.getPlayerName()));
-            p.summary(row, shortReason(row));
             body.accept(p);
             p.button(0, 141, cancel, Kind.QUIET, "cancel-" + row.getId(), false, cancel);
             p.button(147, 141, action, Kind.DANGER, (force ? "force-" : "confirm-") + row.getId(), true, summary(row));
@@ -206,22 +208,61 @@ public class ForceRestoreConfirmPage {
         Text action = crossOnly ? plainAction : force ? message("backup.panel.force") : message("backup.panel.restore");
         int height = 126 + (otherWorld ? 18 : 0) + (verified ? 0 : 18);
         return question(row, dialog, plainAction, title, action, height, force, p -> {
-            if (!verified) p.warning(message("backup.panel.warning"));
+            var from = BackupGUI.worldLabel(p.scope, messages, row);
+            if (row.getWorldName() == null || row.getWorldName().isBlank()) from = p.fit(from, 150, BODY, false);
+            var to = Text.plain(world.replaceAll("\\R", " "));
+            List<Text> source = otherWorld ? wrapped(p, message("backup.confirm.world_from", Arg.text("world", Text.plain(""))), from) : List.of();
+            List<Text> destination = otherWorld ? wrapped(p, message("backup.confirm.world_to", Arg.string("world", "")), to) : List.of();
+            int rows = source.size() + destination.size();
+            // Use the full plain dialog if even the compact layout cannot fit both names.
+            if (rows > 7) throw new IllegalArgumentException("World names exceed the confirmation panel");
+            boolean compact = rows > 3;
+            heading(p, row, title, compact);
+            if (!verified) p.warning(message("backup.panel.warning"), compact ? 27 : 63);
             int start = height - 63;
-            boolean stacked = otherWorld && worlds(p, row, world, start - 18);
-            String[] lines = p.scope.plain(message("backup.confirm.replaces")).split("\\R");
+            if (otherWorld && !worldRow(p, from, to, start - 18)) {
+                int y = start - 18 - Math.max(0, rows - 3) * 9;
+                for (Text line : source) {
+                    p.label(6, y, line, SMALL, GOLD, false);
+                    y += 9;
+                }
+                for (Text line : destination) {
+                    p.label(6, y, line, SMALL, WHITE, false);
+                    y += 9;
+                }
+                start = Math.min(height - 54, y + 9);
+            }
+            String[] lines = p.scope.plain(message("backup.confirm.replaces")).split("\\R", 3);
             for (int i = 0; i < lines.length; i++) {
-                int y = start + (i == 0 && !stacked ? 0 : 9 + i * 9);
-                p.label(6, y, Text.plain(lines[i]), BODY, i == 0 ? WHITE : MUTED, false);
+                int y = i == 0 ? start : height - 54 + i * 9;
+                p.label(6, y, p.fit(Text.plain(lines[i]), 276, BODY, false), BODY, i == 0 ? WHITE : MUTED, false);
             }
         });
     }
 
-    private boolean worlds(SnowPanel<Boolean> p, BackupMetadata row, String world, int y) {
+    private void heading(SnowPanel<Boolean> p, BackupMetadata row, Text title, boolean compact) {
+        Text owner = Text.plain(row.getPlayerName());
+        if (!compact) {
+            p.header(title, owner);
+            p.summary(row, shortReason(row));
+            return;
+        }
+        // Free four more text rows by dropping the landscape and portrait.
+        p.label(6, 0, p.fit(title, 150, BODY, true), BODY, WHITE, true);
+        p.right(282, 0, owner, BODY, ICE, false);
+        p.label(6, 9, p.fit(shortReason(row), 120, BODY, false), BODY, GOLD, false);
+        p.right(282, 9, Text.plain(row.getFormattedTime()), BODY, WHITE, false);
+    }
+
+    private List<Text> wrapped(SnowPanel<Boolean> p, Text prefix, Text world) {
+        String label = p.scope.plain(p.fit(prefix, 110, SMALL, false)).strip();
+        String value = label + " " + p.scope.plain(world);
+        return p.wrap(value, 276);
+    }
+
+    private boolean worldRow(SnowPanel<Boolean> p, Text from, Text to, int y) {
         BuildScope scope = p.scope;
-        Text from = clean(scope.plain(BackupGUI.worldOf(messages, row)));
-        Text to = clean(world);
-        Text cross = message("backup.panel.cross");
+        Text cross = p.fit(message("backup.panel.cross"), 74, BODY, false);
         int fromWidth = scope.width(from, BODY, false);
         int toWidth = scope.width(to, BODY, false);
         // Keep the preferred positions, then use the spare space on either side of the arrow.
@@ -234,17 +275,9 @@ public class ForceRestoreConfirmPage {
             p.label(start, y, from, BODY, WHITE, false);
             p.arrow(arrow, y + 2, true, GOLD);
             p.label(arrow + 13, y, to, BODY, WHITE, false);
-            return false;
+            return true;
         }
-        Text source = message("backup.confirm.world_from", Arg.text("world", from));
-        Text destination = message("backup.confirm.world_to", Arg.text("world", to));
-        p.label(6, y, Text.plain(scope.plain(source).strip()), SMALL, GOLD, false);
-        p.label(6, y + 9, Text.plain(scope.plain(destination).strip()), SMALL, WHITE, false);
-        return true;
-    }
-
-    private Text clean(String name) {
-        return Text.plain(name.replaceAll("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])", "").replaceAll("\\R", " "));
+        return false;
     }
 
     Text shortReason(BackupMetadata row) {

@@ -17,6 +17,8 @@ import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.testkit.ui.TestLayout;
 import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.UiComponent;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
@@ -93,6 +95,29 @@ class ForceRestoreConfirmPageTest {
         String to = "W".repeat(20) + "_2";
         assertThat(worldLines(from, to)).containsSubsequence("Backup made in world: " + from,
             "Restoring into world: " + to, "This replaces the current inventory.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"en,53", "zh,80", "en,80"})
+    void wrappedWorldNamesStayCompleteOnSeparateRows(String language, int length) {
+        String from = "a".repeat(length), to = "b".repeat(length);
+        row.setWorldName(from);
+        var page = (Layout<Boolean>) confirmation.prompt(row, to, false, true);
+        var locale = Locale.forLanguageTag(language);
+        var scope = TestLayout.scope(page, locale, text -> messages.render(text, locale));
+        var root = (Node.Stack<?>) ((UiComponent<?>) page.root()).build(scope);
+        int last = -9;
+        for (var at : root.layers()) {
+            if (at.child() instanceof Node.Label<?> label && at.y() > 36) {
+                assertThat(at.y()).isGreaterThanOrEqualTo(last + 9);
+                assertThat(scope.width(label.text(), label.size(), false)).isLessThanOrEqualTo(288 - at.x());
+                last = at.y();
+            }
+        }
+        assertThat(last).isLessThanOrEqualTo(126);
+        var drawing = TestLayout.record(page, scope);
+        assertThat(String.join("", drawing.lines())).contains(from, to);
+        assertThat(drawing.targets()).filteredOn(t -> t.clickable()).hasSize(2);
     }
 
     private List<String> worldLines(String from, String to) {

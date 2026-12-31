@@ -19,6 +19,8 @@ import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.UiComponent;
 import com.ultikits.ultitools.testkit.ui.TestLayout;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.Arg;
 import org.junit.jupiter.api.BeforeEach;
 import org.bukkit.entity.Player;
 import java.nio.file.Files;
@@ -34,6 +36,29 @@ class BackupGUITest {
 
     @Autowired private UiService ui;
     @Autowired private Messages messages;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh-CN"})
+    void resultsAreReadableWithoutHover(String language) {
+        var locale = Locale.forLanguageTag(language);
+        var title = Text.plain("Backups");
+        for (String key : List.of("created", "create_failed", "deleted", "not_found", "no_permission",
+                "player_dead", "player_offline", "pending", "restored", "force_restored", "force_restored_verified",
+                "restore_failed", "file_unavailable", "load_failed", "checksum_failed", "custom")) {
+            var result = key.equals("custom") ? Text.plain("Check the server console for details. ".repeat(7).strip())
+                : Text.of(messages.key(key.equals("pending") ? "backup.gui.pending" : "backup.message." + key),
+                    Arg.string("player", "WWWWWWWWWWWWWWWW"));
+            var plain = Choice.<Boolean>builder(title).option(false, title).build();
+            var page = SnowPanel.page(title, plain, scope -> {
+                var p = new SnowPanel<Boolean>(scope, 288, 162);
+                p.result(result);
+                return p.canvas.build();
+            });
+            var scope = TestLayout.scope(page, locale, text -> messages.render(text, locale));
+            String expected = scope.plain(result).replaceAll("[✔✖⚠]", "").strip();
+            assertThat(String.join("", TestLayout.record(page, scope).lines())).as(key).isEqualTo(expected);
+        }
+    }
 
     @BeforeEach
     void inspectDrawings() throws Exception {
@@ -58,6 +83,15 @@ class BackupGUITest {
             int bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             System.out.println("Layout JSON " + bytes + " " + viewer.locale() + " " + scope.plain(layout.title()));
             assertThat(bytes).isLessThan(120 * 1024);
+            var longText = TestLayout.scope(layout, viewer.locale(), text ->
+                text instanceof com.ultikits.ultitools.text.Text.Translated
+                    ? net.kyori.adventure.text.Component.text("&n&o&mLong label ".repeat(20) + "\nmore")
+                        .decorate(net.kyori.adventure.text.format.TextDecoration.UNDERLINED)
+                    : messages.render(text, viewer));
+            var custom = TestLayout.record(layout, longText);
+            assertThat(custom.targets().stream().filter(t -> t.clickable()).map(t -> t.key()).toList())
+                .isEqualTo(TestLayout.record(layout, scope).targets().stream().filter(t -> t.clickable()).map(t -> t.key()).toList());
+            assertThat(custom.lines()).allSatisfy(line -> assertThat(line).doesNotContain("&n", "\n"));
             return layout;
         }).onAsync(page::on);
     }
@@ -134,7 +168,7 @@ class BackupGUITest {
         viewer.setLocale(Locale.forLanguageTag(language));
         var steps = new DialogSteps(pages, new TestTime(server), viewer);
         var saved = backups.createBackup(viewer, "MANUAL");
-        String world = "&f&nOld&o&m§aWorld\nEast";
+        String world = "Old&bWorld\nEast";
         saved.setWorldName(world);
         module.getDataOperator(BackupMetadata.class).update(saved);
         browser.open(viewer, viewer.getUniqueId(), viewer.getName());
@@ -144,13 +178,13 @@ class BackupGUITest {
             assertThat(line).doesNotContain("item.minecraft.", "block.minecraft.", "§"));
         steps.hit("row-");
         var detail = pages.layout(viewer).orElseThrow();
-        assertThat(detail.lines()).anyMatch(line -> line.contains("OldWorld East"));
+        assertThat(detail.lines()).anyMatch(line -> line.contains("Old&bWorld East"));
         assertThat(detail.targets()).anyMatch(t -> t.hint() != null && t.hint().contains(world));
         steps.hit("restore-");
         assertThat(steps.keys()).containsExactly("cancel-" + saved.getId(), "force-" + saved.getId());
         assertThat(pages.layout(viewer).orElseThrow().lines()).containsSubsequence(
             language.equals("en") ? "Cross-world restore?" : "跨世界恢复？", viewer.getName(), saved.getFormattedTime(),
-            "OldWorld East", viewer.getWorld().getName(), language.equals("en") ? "Cancel" : "取消",
+            "Old&bWorld East", viewer.getWorld().getName(), language.equals("en") ? "Cancel" : "取消",
             language.equals("en") ? "Restore across worlds" : "跨世界恢复");
         steps.answer(false);
         Files.writeString(saved.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
@@ -163,8 +197,8 @@ class BackupGUITest {
             language.equals("en") ? "lose items" : "丢失物品");
         assertThat(body).contains(language.equals("en") ? "inventory. Armor" : "背包。 护甲");
         assertThat(confirm.body()).containsSubsequence(language.equals("en") ? "Cross-world" : "跨世界恢复",
-            "OldWorld East", viewer.getWorld().getName());
-        assertThat(body).contains("OldWorld East").doesNotContain("⚠", "§");
+            "Old&bWorld East", viewer.getWorld().getName());
+        assertThat(body).contains("Old&bWorld East").doesNotContain("⚠", "§");
         assertThat(confirm.body()).endsWith(language.equals("en") ? "Cancel" : "取消",
             language.equals("en") ? "Force restore" : "强制恢复");
         steps.hit("cancel-");

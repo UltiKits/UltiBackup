@@ -147,6 +147,7 @@ class RestoreAccessTest {
         }
         start(entry);
         if (entry == Entry.MENU) {
+            assertThat(confirmationOpen(player)).isTrue();
             assertUnchanged(player);
             answer(true);
         }
@@ -545,7 +546,8 @@ class RestoreAccessTest {
 
     private boolean confirmationOpen(PlayerMock viewer) {
         return dialogs.current(viewer).isPresent() && dialogs.layout(viewer)
-            .map(layout -> layout.targets().stream().anyMatch(t -> t.key() != null && t.key().startsWith("force-")))
+            .map(layout -> layout.targets().stream().anyMatch(t -> t.key() != null
+                && (t.key().startsWith("force-") || t.key().startsWith("confirm-"))))
             .orElse(true);
     }
 
