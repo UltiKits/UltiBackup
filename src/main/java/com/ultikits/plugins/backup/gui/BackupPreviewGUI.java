@@ -127,7 +127,7 @@ public class BackupPreviewGUI {
         return Text.plain(PlainTextComponentSerializer.plainText().serialize(messages.render(reason, viewer)));
     }
 
-    private UiIntent<Page> view(Player viewer, BackupMetadata row, State state) {
+    private Layout<Page> view(Player viewer, BackupMetadata row, State state) {
         var content = state.content;
         Section selected = state.page.section;
         var items = contents(content, selected);
@@ -170,10 +170,6 @@ public class BackupPreviewGUI {
         if (total > 1) plain.addBody(number);
         if (index > 0) plain.option(new Page(selected, index - 1), previous);
         if (index + 1 < total) plain.option(new Page(selected, index + 1), next);
-        // Avoid sending one enormous panel for inventories full of named container contents.
-        if (hints.values().stream().mapToLong(BackupPreviewGUI::bytes).sum() > 24000
-                || hints.values().stream().anyMatch(h -> PlainTextComponentSerializer.plainText().serialize(h).length() > 256))
-            return plain.build();
         return SnowPanel.page(title, plain.build(), scope -> {
             var p = new SnowPanel<Page>(scope, 288, 162);
             p.header(title, Text.plain(row.getFormattedTime()));
@@ -259,7 +255,11 @@ public class BackupPreviewGUI {
             effects.forEach(effect -> text.appendNewline().append(Component.translatable(effect.getType().translationKey()))
                 .append(Component.text(" " + (effect.getAmplifier() + 1) + " · " + effect.getDuration() / 20 + "s")));
         }
-        if (meta.hasLore()) meta.lore().forEach(line -> text.appendNewline().append(line));
+        if (meta.hasLore()) {
+            var lore = meta.lore();
+            lore.stream().limit(20).forEach(line -> text.appendNewline().append(line));
+            if (lore.size() > 20) text.appendNewline().append(Component.text("…"));
+        }
         List<ItemStack> contents = List.of();
         if (meta instanceof BundleMeta bundle) contents = bundle.getItems();
         if (meta instanceof BlockStateMeta block && block.hasBlockState() && block.getBlockState() instanceof ShulkerBox box)
@@ -268,7 +268,7 @@ public class BackupPreviewGUI {
         for (int i = 0; i < contents.size(); i++) {
             var child = contents.get(i);
             var line = safe(label(viewer, child, null, false), false);
-            if ((budget -= bytes(line)) < 0) {
+            if (i >= 10 || (budget -= bytes(line)) < 0) {
                 text.appendNewline().append(Component.translatable("container.shulkerBox.more",
                     Component.text(contents.size() - i)));
                 break;

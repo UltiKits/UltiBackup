@@ -47,6 +47,7 @@ class BackupPreviewGUITest {
     @Autowired private BackupService backups;
     @Autowired private BackupPreviewGUI preview;
     @Autowired private Messages messages;
+    @Autowired private UiService ui;
 
     private ServerMock server;
     private PlayerMock viewer;
@@ -104,7 +105,7 @@ class BackupPreviewGUITest {
     }
 
     @Test
-    void fullContainersFallBackWithTranslatedColoredContents() throws Exception {
+    void bundleShowsTenColoredContentsAndRemainingCount() throws Exception {
         var bag = new ItemStack(Material.BUNDLE);
         var meta = (org.bukkit.inventory.meta.BundleMeta) bag.getItemMeta();
         for (int i = 0; i < 27; i++) {
@@ -117,15 +118,15 @@ class BackupPreviewGUITest {
         bag.setItemMeta(meta);
         var hint = GsonComponentSerializer.gson().serialize(preview.describe(viewer, bag, Text.plain("01")));
         assertThat(hint).contains("\"translate\":\"item.minecraft.diamond\"", "Treasure-0", "aqua", "container.shulkerBox.more");
+        assertThat(hint).contains("Treasure-9", "17").doesNotContain("Treasure-10");
         assertThat(hint.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThan(4000);
         for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, bag);
         open(backups.createBackup(viewer, "MANUAL"));
-        assertThat(steps.pages().layout(viewer)).isEmpty();
-        assertThat(steps.pages().current(viewer).orElseThrow().body()).contains("1 / 4");
+        assertThat(steps.hints()).hasSize(36);
     }
 
     @Test
-    void componentOverheadAloneCanExceedPanelBudget() {
+    void coloredComponentsStayInGrid() {
         var item = new ItemStack(Material.DIAMOND);
         var meta = item.getItemMeta();
         var lore = Component.text();
@@ -138,22 +139,73 @@ class BackupPreviewGUITest {
         assertThat(GsonComponentSerializer.gson().serialize(hint).length() * 36).isGreaterThan(24000);
         for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, item);
         open(backups.createBackup(viewer, "MANUAL"));
-        assertThat(steps.pages().layout(viewer)).isEmpty();
-        assertThat(steps.pages().current(viewer).orElseThrow().body()).contains("1 / 4");
+        assertThat(steps.hints()).hasSize(36);
     }
 
     @Test
-    void largeHintsUsePagedDialogAndKeepNames() {
+    void largeHintsKeepNamesAndPagedFallback() throws Exception {
         var item = new ItemStack(Material.DIAMOND);
         var meta = item.getItemMeta();
         meta.displayName(Component.text("X".repeat(80) + "last"));
         meta.lore(List.of(Component.text("Y".repeat(720))));
         item.setItemMeta(meta);
         for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, item);
-        open(backups.createBackup(viewer, "MANUAL"));
-        assertThat(steps.pages().layout(viewer)).isEmpty();
-        var shown = steps.pages().current(viewer).orElseThrow();
-        assertThat(shown.body().toString()).contains("1 / 4", "...").doesNotContain("last");
+        var layout = capture(backups.createBackup(viewer, "MANUAL"));
+        assertThat(steps.hints()).hasSize(36).allMatch(h -> h.contains("last"));
+        var plain = (Choice<?>) layout.fallback();
+        assertThat(plain.body().stream().map(t -> messages.render(t, viewer))
+            .map(PlainTextComponentSerializer.plainText()::serialize).toList().toString())
+            .contains("1 / 4", "...").doesNotContain("last");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,10", "36,10", "1,21"})
+    void equipmentBuildsGridAndProvidesPagedFallback(int count, int lines) throws Exception {
+        var item = new ItemStack(Material.DIAMOND_CHESTPLATE);
+        var meta = item.getItemMeta();
+        meta.addEnchant(org.bukkit.enchantments.Enchantment.PROTECTION, 4, true);
+        meta.lore(java.util.stream.IntStream.rangeClosed(1, lines)
+            .mapToObj(i -> Component.text("Ancient armor description line " + i, NamedTextColor.GREEN)).toList());
+        item.setItemMeta(meta);
+        for (int i = 0; i < count; i++) viewer.getInventory().setItem(i, item);
+        var layout = capture(backups.createBackup(viewer, "MANUAL"));
+        assertThat(steps.hints()).hasSize(count);
+        for (var hint : List.of(steps.hints().getFirst(), plainHint(layout))) {
+            assertThat(hint).containsIgnoringCase("protection").contains("description line 10");
+            if (lines > 20) assertThat(hint).contains("description line 20", "…").doesNotContain("description line 21");
+        }
+        if (count == 36) {
+            ui.show(viewer, layout.fallback());
+            steps.settle();
+            assertThat(steps.pages().layout(viewer)).isEmpty();
+            assertThat(steps.pages().current(viewer).orElseThrow().body()).contains("1 / 4");
+        }
+    }
+
+    private String plainHint(Layout<?> layout) {
+        var label = ((Choice<?>) layout.fallback()).body().stream().map(t -> messages.render(t, viewer))
+            .filter(c -> c.hoverEvent() != null).findFirst().orElseThrow();
+        return PlainTextComponentSerializer.plainText().serialize((Component) label.hoverEvent().value());
+    }
+
+    @Test
+    void fullShulkerStaysInGrid() throws Exception {
+        var box = new ItemStack(Material.SHULKER_BOX);
+        var meta = (org.bukkit.inventory.meta.BlockStateMeta) box.getItemMeta();
+        var state = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+        var contents = java.util.Arrays.stream(Material.values()).filter(m -> !m.isLegacy() && m.isItem() && m.isBlock() && !m.isAir())
+            .limit(27).map(ItemStack::new).toArray(ItemStack[]::new);
+        state.getSnapshotInventory().setContents(contents);
+        meta.setBlockState(state);
+        box.setItemMeta(meta);
+        viewer.getInventory().setItem(0, box);
+        var layout = capture(backups.createBackup(viewer, "MANUAL"));
+        assertThat(steps.hints()).hasSize(1);
+        assertThat(plainHint(layout)).contains("17 more");
+        for (var hint : List.of(steps.hints().getFirst(), plainHint(layout))) {
+            assertThat(hint).containsIgnoringCase("more");
+            assertThat(hint.lines().count()).isEqualTo(12);
+        }
     }
 
     @Test
