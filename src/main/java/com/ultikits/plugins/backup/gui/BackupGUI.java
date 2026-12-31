@@ -152,7 +152,7 @@ public class BackupGUI {
             for (int next : new int[]{page - 1, page + 1}) {
                 if (next < 0 || next * 9 >= rows.size()) continue;
                 grid.set(1, next < page ? 0 : 8, ItemSpec.builder(Material.ARROW)
-                    .name(message(next < page ? "backup.gui.previous_page" : "backup.gui.next_page")).build(), click -> {
+                    .name(next < page ? message("backup.gui.previous_page") : message("backup.gui.next_page")).build(), click -> {
                         if (active(false)) click.session().update(legacy(rows, next));
                         else click.session().close();
                     });

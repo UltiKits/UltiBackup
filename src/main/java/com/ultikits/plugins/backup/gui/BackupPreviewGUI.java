@@ -134,8 +134,16 @@ public class BackupPreviewGUI {
         return Arrays.stream(items).map(item -> item == null ? ItemStack.empty() : item).toList();
     }
 
+    private Text tabLabel(Section section) {
+        return message(section.label);
+    }
+
+    private Text reason(BackupMetadata row) {
+        return message(row.getReasonKey());
+    }
+
     private Text plainReason(BackupMetadata row, Player viewer) {
-        var reason = Text.of(messages.key(row.getReasonKey()));
+        var reason = reason(row);
         return Text.plain(PlainTextComponentSerializer.plainText().serialize(messages.render(reason, viewer)));
     }
 
@@ -157,7 +165,7 @@ public class BackupPreviewGUI {
             .cancel(message("backup.preview.close"));
         var labels = new java.util.EnumMap<Section, Text>(Section.class);
         for (Section section : Section.values()) {
-            var label = message(section.label);
+            var label = tabLabel(section);
             if (section == selected) label = Text.literal(Component.text("✓ ").append(messages.render(label, viewer)));
             labels.put(section, label);
             plain.option(Page.tab(section), label);
@@ -311,7 +319,7 @@ public class BackupPreviewGUI {
         }
         for (Section section : Section.values()) {
             Material material = section == selected ? Material.LIME_STAINED_GLASS_PANE : Material.WHITE_STAINED_GLASS_PANE;
-            grid.set(5, section.ordinal(), ItemSpec.builder(material).name(message(section.label)).build(), click -> {
+            grid.set(5, section.ordinal(), ItemSpec.builder(material).name(tabLabel(section)).build(), click -> {
                 var session = click.session();
                 pages.on(state, Page.tab(section)).thenAccept(next -> {
                     if (!session.isOpen()) return;
@@ -329,7 +337,7 @@ public class BackupPreviewGUI {
         grid.set(GridSlot.of(5, 4), GridItem.of(ItemSpec.builder(Material.PAPER)
             .name(message("backup.preview.info"))
             .lore(List.of(message("backup.preview.info_time", Arg.string("time", row.getFormattedTime())),
-                message("backup.preview.info_reason", Arg.text("reason", message(row.getReasonKey()))),
+                message("backup.preview.info_reason", Arg.text("reason", reason(row))),
                 content.isExperienceCaptured()
                     ? message("backup.preview.info_level", Arg.number("level", content.getExpLevel()))
                     : message("backup.preview.info_level_not_saved"),
