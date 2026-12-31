@@ -5,10 +5,45 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.1.0] - 2027-01-01
 
-- Preview all 36 inventory slots in a read-only grid with the hotbar at the bottom. The standard dialog lists nine stacks per page. Item hints retain translations and custom colors and show up to ten container stacks and twenty lore lines. Hints use native potion and book details and report omitted lines. Tabs and pages recheck access before showing the same snapshot. Unreadable and uncaptured sections have distinct messages. Standard restore warnings use white text.
-- 备份预览面板一次显示 36 格，快捷栏在底部。普通对话框每页九组物品。悬停提示保留物品译名和自定义颜色，最多列出 10 样容器物品和 20 行描述。药水和成书使用原版提示，省略的行数会显示出来。切换页签和翻页时重新检查权限并沿用已打开的备份内容。未备份和读取失败会分别提示。普通对话框中的恢复警告改用白字。
+Requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, stop the server, back up your settings and data, replace the UltiBackup JAR and restart. Keep your settings and saved backups unchanged. For earlier versions, read the 5.0.0 notes first.
+
+### Backup previews and restore warnings
+
+- The read-only preview panel shows all 36 inventory slots with the hotbar at the bottom. The plain dialog lists up to nine stacks per page.
+- Tooltips preserve translated item names and custom colors, use native potion and book details and show up to ten stacks per container and twenty lines of lore. They tell you how many lines were omitted.
+- Switching tabs or pages rechecks access and the backup record while keeping the snapshot you opened. Empty sections, unreadable sections and sections that were never backed up now have distinct messages.
+- The default preview title is shorter and restore warnings in plain dialogs now use white text. Your custom translations still override the defaults. Plain dialogs no longer show custom colors for backup counts, backup reasons or action results.
+
+### Known limitations
+
+- In preview tooltips, italic text may appear upright and bundles have no capacity bar.
+- **For a same-world backup with a valid checksum, `/backup restore <number>` replaces your inventory immediately without confirmation.** Use the menu to review the backup before confirming.
+
+### Custom translations
+
+New keys since 5.0.0 — `backup.preview.empty`, `backup.preview.unreadable`, `backup.preview.not_saved`, `backup.preview.offhand`, `backup.preview.one_more_line`, `backup.preview.more_lines`.
+
+### 升级说明
+
+需要 UltiTools-API 7.15.0 或更高版本。从 5.0.0 升级时，请先停服，备份设置和数据，替换 UltiBackup JAR 后启动。原有设置和已保存的备份无需改动。从更早版本升级请先阅读 5.0.0 的说明。
+
+### 备份预览与恢复警告
+
+- 只读预览面板一次显示背包全部 36 格，快捷栏在底部。普通对话框每页最多列出 9 组物品。
+- 悬停提示保留物品译名和自定义颜色，药水和成书使用原版提示。每个容器最多列出 10 组物品，物品描述最多显示 20 行，超出时会提示省略的行数。
+- 切换页签和翻页时会重新检查权限和备份记录，继续显示打开时的备份内容。没有物品、读取失败和未备份会分别提示。
+- 默认预览标题更短，普通对话框中的恢复警告改用白字。服主自定义的翻译仍然优先，不会被覆盖。普通对话框中的备份数量、备份原因和操作结果不再显示自定义颜色。
+
+### 已知限制
+
+- 预览的悬停提示中，斜体可能显示为正体，收纳袋不显示容量条。
+- **同世界备份通过校验后，`/backup restore <编号>` 会立即替换背包，无需确认。** 如需先查看备份再确认，请从菜单恢复。
+
+### 自定义翻译
+
+相比 5.0.0 新增以下键：`backup.preview.empty`, `backup.preview.unreadable`, `backup.preview.not_saved`, `backup.preview.offhand`, `backup.preview.one_more_line`, `backup.preview.more_lines`。
 
 ## [5.0.0] - 2026-12-31
 
