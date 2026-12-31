@@ -14,7 +14,7 @@ Requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, stop the server, 
 - The read-only preview panel shows all 36 inventory slots with the hotbar at the bottom. The plain dialog lists up to nine stacks per page.
 - Tooltips preserve translated item names and custom colors, use native potion and book details and show up to ten stacks per container and twenty lines of lore. They tell you how many lines were omitted.
 - Switching tabs or pages rechecks access and the backup record while keeping the snapshot you opened. Empty sections, unreadable sections and sections that were never backed up now have distinct messages.
-- The default preview title is shorter and restore warnings in plain dialogs now use white text. Your custom translations still override the defaults.
+- The default preview title is shorter and restore warnings in plain dialogs now use white text. Your custom translations still override the defaults. Plain dialogs no longer show custom colors for backup counts, backup reasons or action results.
 
 ### Known limitations
 
@@ -34,7 +34,7 @@ New keys since 5.0.0 — `backup.preview.empty`, `backup.preview.unreadable`, `b
 - 只读预览面板一次显示背包全部 36 格，快捷栏在底部。普通对话框每页最多列出 9 组物品。
 - 悬停提示保留物品译名和自定义颜色，药水和成书使用原版提示。每个容器最多列出 10 组物品，物品描述最多显示 20 行，超出时会提示省略的行数。
 - 切换页签和翻页时会重新检查权限和备份记录，继续显示打开时的备份内容。没有物品、读取失败和未备份会分别提示。
-- 默认预览标题更短，普通对话框中的恢复警告改用白字。服主自定义的翻译仍然优先，不会被覆盖。
+- 默认预览标题更短，普通对话框中的恢复警告改用白字。服主自定义的翻译仍然优先，不会被覆盖。普通对话框中的备份数量、备份原因和操作结果不再显示自定义颜色。
 
 ### 已知限制
 
