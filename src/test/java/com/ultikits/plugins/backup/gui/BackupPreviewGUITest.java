@@ -39,6 +39,8 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.logging.Level;
 
+import com.ultikits.ultitools.testkit.ui.TestLayout;
+import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @UltiToolsTest(value = UltiBackup.class, config =
@@ -117,7 +119,7 @@ class BackupPreviewGUITest {
         }
         bag.setItemMeta(meta);
         var hint = GsonComponentSerializer.gson().serialize(preview.describe(viewer, bag, Text.plain("01")));
-        assertThat(hint).contains("\"translate\":\"item.minecraft.diamond\"", "Treasure-0", "aqua", "container.shulkerBox.more");
+        assertThat(hint).contains("\"translate\":\"item.minecraft.diamond\"", "Treasure-0", "aqua", "item.container.more_items");
         assertThat(hint).contains("Treasure-9", "17").doesNotContain("Treasure-10");
         assertThat(hint.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSizeLessThan(4000);
         for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, bag);
@@ -175,7 +177,7 @@ class BackupPreviewGUITest {
         assertThat(steps.hints()).hasSize(count);
         for (var hint : List.of(steps.hints().getFirst(), plainHint(layout))) {
             assertThat(hint).containsIgnoringCase("protection").contains("description line 10");
-            if (lines > 20) assertThat(hint).contains("description line 20", "…").doesNotContain("description line 21");
+            if (lines > 20) assertThat(hint).contains("description line 20", "…", (lines - 20) + " more").doesNotContain("description line 21");
         }
         if (count == 36) {
             ui.show(viewer, layout.fallback());
@@ -204,10 +206,68 @@ class BackupPreviewGUITest {
         viewer.getInventory().setItem(0, box);
         var layout = capture(backups.createBackup(viewer, "MANUAL"));
         assertThat(steps.hints()).hasSize(1);
-        assertThat(plainHint(layout)).contains("17 more");
-        for (var hint : List.of(steps.hints().getFirst(), plainHint(layout))) {
-            assertThat(hint).containsIgnoringCase("more");
-            assertThat(hint.lines().count()).isEqualTo(12);
+        // MockBukkit's plain flattener still knows only the old shulker key.
+        var scope = TestLayout.scope(layout, viewer.locale(), text -> messages.render(text, viewer));
+        var root = (Node.Stack<?>) ((com.ultikits.ultitools.ui.layout.UiComponent<?>) layout.root()).build(scope);
+        var cell = root.layers().stream().map(at -> at.child()).filter(Node.Target.class::isInstance)
+            .map(Node.Target.class::cast).findFirst().orElseThrow();
+        var label = ((Choice<?>) layout.fallback()).body().stream().map(t -> messages.render(t, viewer))
+            .filter(c -> c.hoverEvent() != null).findFirst().orElseThrow();
+        for (var hint : List.of(messages.render(cell.hint(), viewer), (Component) label.hoverEvent().value())) {
+            assertThat(GsonComponentSerializer.gson().serialize(hint))
+                .contains("\"translate\":\"item.container.more_items\"", "17").doesNotContain("container.shulkerBox.more");
+        }
+    }
+
+    @Test
+    void nativeHintsRetainClientTranslationsAndRemoveActions() {
+        var item = spy(new ItemStack(Material.LINGERING_POTION));
+        var author = Component.text("Writer").hoverEvent(Component.text("hidden"))
+            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/hidden"));
+        doReturn(List.of(Component.translatable("item.minecraft.lingering_potion.effect.swiftness"),
+            Component.text("0:45"), Component.translatable("book.byAuthor", author)))
+            .when(item).computeTooltipLines(any(), eq(viewer));
+        var json = GsonComponentSerializer.gson().serialize(preview.describe(viewer, item, Text.plain("01")));
+        assertThat(json).contains("item.minecraft.lingering_potion.effect.swiftness", "0:45", "book.byAuthor", "Writer")
+            .doesNotContain("hidden", "click_event", "hover_event");
+    }
+
+    @Test
+    void iconsCoverAllItemsAndUseGoldenApple() {
+        assertThat(PreviewIcons.supportsFallback("7.15.1")).isFalse();
+        assertThat(PreviewIcons.supportsFallback("7.15.2")).isTrue();
+        assertThat(PreviewIcons.supportsFallback("7.16.0")).isTrue();
+        for (var type : Material.values())
+            if (!type.isLegacy() && type.isItem() && !type.isAir()) assertThat(PreviewIcons.draw(type)).isNotNull();
+        assertThat(PreviewIcons.draw(Material.ENCHANTED_GOLDEN_APPLE).toString()).contains("GOLDEN_APPLE").doesNotContain("ENCHANTED");
+    }
+
+    @Test
+    void longPanelLabelsKeepTabs() throws Exception {
+        var layout = capture(backups.createBackup(viewer, "MANUAL"));
+        var scope = TestLayout.scope(layout, viewer.locale(), t -> t instanceof Text.Translated
+            ? Component.text("&n&o&mLong label ".repeat(20) + "\nmore").decorate(TextDecoration.UNDERLINED)
+            : messages.render(t, viewer));
+        var custom = TestLayout.record(layout, scope);
+        assertThat(custom.targets().stream().filter(t -> t.clickable())).hasSize(3);
+        assertThat(custom.lines()).allSatisfy(line -> assertThat(line).doesNotContain("&n", "\n"));
+    }
+
+    @Test
+    void tabsRecheckTheRecordWithoutReloadingTheFile() throws Exception {
+        var row = backups.createBackup(viewer, "MANUAL");
+        var field = BackupPreviewGUI.class.getDeclaredField("backupService");
+        field.setAccessible(true);
+        var service = spy(backups);
+        field.set(preview, service);
+        try {
+            open(row);
+            steps.hit("tab-ARMOR");
+            steps.hit("tab-INVENTORY");
+            verify(service).loadBackupContent(row);
+            verify(service, times(2)).getBackup(row.getId());
+        } finally {
+            field.set(preview, backups);
         }
     }
 
@@ -221,6 +281,15 @@ class BackupPreviewGUITest {
     }
 
     @Test
+    void uncapturedArmorIsNotAnEmptyInventory() {
+        backups.getConfig().setBackupArmor(false);
+        try { open(backups.createBackup(viewer, "MANUAL")); }
+        finally { backups.getConfig().setBackupArmor(true); }
+        steps.hit("tab-ARMOR");
+        assertThat(lines()).contains("Not backed up").doesNotContain("No items");
+    }
+
+    @Test
     void nullContentDoesNotOpenAndSendsError() {
         assertThat(preview.open(viewer, BackupMetadata.builder().playerUuid(viewer.getUniqueId().toString()).build())).isNull();
         time.advanceTicks(1);
@@ -228,7 +297,7 @@ class BackupPreviewGUITest {
     }
 
     @Test
-    void logsUnreadablePartAndShowsItEmpty() throws Exception {
+    void logsUnreadablePartAndDistinguishesMissing() throws Exception {
         BackupMetadata row = fixture(BackupContent.builder().inventoryContents("inv-data").build());
         try (var log = new BackupTestLog()) {
             open(row);
@@ -238,7 +307,7 @@ class BackupPreviewGUITest {
             assertThat(log.records(Level.WARNING).getFirst().getThrown())
                 .isInstanceOf(BackupContent.UnreadablePartException.class);
             assertThat(session.isOpen()).isTrue();
-            assertThat(lines()).contains("No items");
+            assertThat(lines()).contains("Could not read this section").doesNotContain("No items");
         }
     }
 

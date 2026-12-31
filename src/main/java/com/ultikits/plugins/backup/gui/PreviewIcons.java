@@ -3,6 +3,7 @@ package com.ultikits.plugins.backup.gui;
 import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.layout.Node;
 import org.bukkit.Material;
+import org.bukkit.Bukkit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -26,9 +27,19 @@ final class PreviewIcons {
         }
     }
 
+    static boolean supportsFallback(String version) {
+        try {
+            String number = version.split("[-+]", 2)[0].replaceFirst("(\\.0)+$", "");
+            return Runtime.Version.parse(number).compareTo(Runtime.Version.parse("7.15.2")) >= 0;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
     static <A> Node<A> draw(Material item) {
         String key = item.name().toLowerCase(Locale.ROOT);
         if (item == Material.CROSSBOW) return Node.icon(UiIcon.item(Material.BOW), 16);
+        if (item == Material.ENCHANTED_GOLDEN_APPLE) return Node.icon(UiIcon.item(Material.GOLDEN_APPLE), 16);
         if (SPRITES.contains(key)) return Node.icon(UiIcon.item(item), 16);
         var art = new SnowPanel<A>(null, 16, 16);
         int wood = 0xc47a42, red = 0xff5362;
@@ -62,7 +73,9 @@ final class PreviewIcons {
             art.rect(10, 7, 2, 2, INK);
             art.rect(6, 11, 4, 1, wood);
         } else {
-            // A wrapped gift for unknown models.
+            var host = Bukkit.getPluginManager().getPlugin("UltiTools");
+            if (host != null && supportsFallback(host.getPluginMeta().getVersion())) return Node.icon(UiIcon.item(item), 16);
+            // A wrapped gift for unknown models on older versions.
             art.tile(2, 4, 12, 10, red);
             art.rect(1, 3, 14, 3, GOLD);
             art.rect(7, 2, 2, 12, WHITE);
