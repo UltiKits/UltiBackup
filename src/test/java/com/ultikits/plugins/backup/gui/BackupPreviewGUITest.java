@@ -19,6 +19,11 @@ import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import static org.mockito.Mockito.*;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BackupPreviewGUITest {
     @Autowired private BackupService backups;
     @Autowired private BackupPreviewGUI preview;
+    @Autowired private BackupGUI browser;
     @Autowired private Messages messages;
 
     private ServerMock server;
@@ -71,12 +77,93 @@ class BackupPreviewGUITest {
         for (int i = 0; i < 6; i++) owner.getInventory().setItem(i, new ItemStack(Material.STONE, i + 1));
         var permission = viewer.addAttachment(server.getPluginManager().getPlugin("UltiTools"), "ultibackup.admin", true);
         open(backups.createBackup(owner, "MANUAL"));
-        assertThat(lines()).contains("01 · 1 × stone", "04 · 4 × stone").doesNotContain("05 · 5 × stone");
-        steps.hit("pager.NEXT");
-        assertThat(lines()).contains("05 · 5 × stone", "06 · 6 × stone");
+        assertThat(steps.hints()).contains("01 · 1 × stone", "04 · 4 × stone", "06 · 6 × stone");
         permission.setPermission("ultibackup.admin", false);
-        steps.hit("pager.PREVIOUS");
+        steps.hit("tab-ENDER_CHEST");
         assertThat(session.isOpen()).isFalse();
+    }
+
+    @Test
+    void unsupportedPreviewUsesReadOnlyChest() throws Exception {
+        viewer.getInventory().setItem(3, new ItemStack(Material.DIAMOND, 2));
+        backups.createBackup(viewer, "MANUAL");
+        var field = BackupPreviewGUI.class.getDeclaredField("ui");
+        field.setAccessible(true);
+        var original = (UiService) field.get(preview);
+        var unsupported = mock(UiSession.class);
+        when(unsupported.result()).thenReturn(CompletableFuture.completedFuture(new UiResult.Closed<>(CloseReason.UNSUPPORTED)));
+        var chest = new java.util.concurrent.atomic.AtomicReference<GridSession>();
+        field.set(preview, java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{UiService.class},
+            (proxy, method, args) -> {
+                if (method.getName().equals("page")) return unsupported;
+                var result = method.invoke(original, args);
+                if (result instanceof GridSession grid) chest.set(grid);
+                return result;
+            }));
+        var browserUi = BackupGUI.class.getDeclaredField("ui");
+        browserUi.setAccessible(true);
+        var oldBrowser = browserUi.get(browser);
+        browserUi.set(browser, field.get(preview));
+        try {
+            browser.open(viewer, viewer.getUniqueId(), viewer.getName());
+            steps.settle();
+            assertThat(chest.get()).isNotNull();
+            assertThat(viewer.getOpenInventory().getTopInventory().getItem(0).getType()).isEqualTo(Material.PAPER);
+            click(0);
+            assertThat(chest.get().isOpen()).isTrue();
+            assertThat(chest.get().current().bindings().values()).hasSize(45).allMatch(b -> b.mode() == BindingMode.VIEW);
+            assertThat(viewer.getOpenInventory().getTopInventory().getItem(3)).isEqualTo(new ItemStack(Material.DIAMOND, 2));
+            assertThat(click(3).isCancelled()).isTrue();
+            click(46);
+            assertThat(viewer.getOpenInventory().getTopInventory().getItem(3).isEmpty()).isTrue();
+            chest.get().close();
+        } finally {
+            browserUi.set(browser, oldBrowser);
+            field.set(preview, original);
+        }
+    }
+
+    private org.bukkit.event.inventory.InventoryClickEvent click(int slot) {
+        var event = new org.bukkit.event.inventory.InventoryClickEvent(viewer.getOpenInventory(),
+            org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, slot,
+            org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL);
+        server.getPluginManager().callEvent(event);
+        steps.settle();
+        return event;
+    }
+
+    @Test
+    void decoratedNestedLoreAndSpecialModelsStayInPanel() {
+        var item = new ItemStack(Material.CROSSBOW);
+        var meta = item.getItemMeta();
+        meta.displayName(Component.text("Disguised"));
+        meta.lore(List.of(Component.text("Lore ").decorate(TextDecoration.ITALIC).append(
+            Component.translatable("item.minecraft.diamond", Component.text("nested").decorate(TextDecoration.UNDERLINED))
+                .decorate(TextDecoration.STRIKETHROUGH))));
+        item.setItemMeta(meta);
+        viewer.getInventory().setItem(0, item);
+        viewer.getInventory().setItem(9, new ItemStack(Material.SHIELD));
+        open(backups.createBackup(viewer, "MANUAL"));
+        assertThat(steps.hints()).hasSize(2);
+        assertThat(steps.hints().getLast()).contains("crossbow", "Disguised", "Lore", "nested").doesNotContain("item.minecraft.");
+        assertThat(String.join(" ", lines())).doesNotContain("Disguised", "item.minecraft.");
+        assertThat(PreviewIcons.draw(Material.CROSSBOW).toString()).contains("BOW").doesNotContain("CROSSBOW");
+        for (var type : List.of(Material.SHIELD, Material.CHEST, Material.RED_BED, Material.PLAYER_HEAD, Material.WHITE_BANNER))
+            assertThat(PreviewIcons.draw(type)).isInstanceOf(com.ultikits.ultitools.ui.layout.Node.Stack.class);
+    }
+
+    @Test
+    void largeHintsUsePagedDialogAndKeepNames() {
+        var item = new ItemStack(Material.DIAMOND);
+        var meta = item.getItemMeta();
+        meta.displayName(Component.text("X".repeat(80) + "last"));
+        meta.lore(List.of(Component.text("Y".repeat(720))));
+        item.setItemMeta(meta);
+        for (int i = 0; i < 36; i++) viewer.getInventory().setItem(i, item);
+        open(backups.createBackup(viewer, "MANUAL"));
+        assertThat(steps.pages().layout(viewer)).isEmpty();
+        var shown = steps.pages().current(viewer).orElseThrow();
+        assertThat(shown.body().toString()).contains("1 / 4", "...").doesNotContain("last");
     }
 
     @Test
@@ -140,15 +227,14 @@ class BackupPreviewGUITest {
         var text = preview.describe(viewer, sword, Text.plain("01"));
         assertThat(PlainTextComponentSerializer.plainText().serialize(text)).contains("My <red> sword", "1551/1561", "Line two");
         assertThat(text.children()).allMatch(child -> child.clickEvent() == null);
-        assertThat(text.children()).contains(org.bukkit.enchantments.Enchantment.SHARPNESS.displayName(3));
+        assertThat(PlainTextComponentSerializer.plainText().serialize(text)).containsIgnoringCase("sharpness");
         var book = new ItemStack(Material.ENCHANTED_BOOK);
         var stored = (org.bukkit.inventory.meta.EnchantmentStorageMeta) book.getItemMeta();
         stored.addStoredEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true);
         stored.addStoredEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, true);
         book.setItemMeta(stored);
-        assertThat(preview.describe(viewer, book, Text.plain("02")).children()).contains(
-            org.bukkit.enchantments.Enchantment.MENDING.displayName(1),
-            org.bukkit.enchantments.Enchantment.UNBREAKING.displayName(3));
+        assertThat(PlainTextComponentSerializer.plainText().serialize(preview.describe(viewer, book, Text.plain("02"))))
+            .containsIgnoringCase("mending").containsIgnoringCase("unbreaking").doesNotContain("enchantment.");
     }
 
     @ParameterizedTest
@@ -176,7 +262,12 @@ class BackupPreviewGUITest {
         int bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         System.out.println("Preview layout JSON " + language + " " + bytes);
         assertThat(bytes).isLessThan(120 * 1024);
-        assertThat(json).contains("SHULKER_BOX", "04 · 1", "1 / 9");
+        assertThat(steps.hints()).hasSize(36);
+        assertThat(steps.hints().getFirst()).startsWith("10 ·");
+        assertThat(steps.hints().get(27)).startsWith("01 ·");
+        assertThat(steps.keys()).containsExactly("tab-INVENTORY", "tab-ARMOR", "tab-ENDER_CHEST");
+        assertThat(json).doesNotContain("item.minecraft.", "block.minecraft.", "enchantment.minecraft.");
+        assertThat(json).contains("SHULKER_BOX", "36 · 1", "09 · 1");
         var plain = (Choice<?>) layout.fallback();
         assertThat(plain.title()).isEqualTo(Text.of(messages.key("backup.preview.title"), Arg.string("time", row.getFormattedTime())));
         assertThat(plain.body().stream().map(scope::plain)).anyMatch(line -> line.contains("04 · 1"));

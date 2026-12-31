@@ -219,16 +219,12 @@ final class SnowPanel<A> {
     }
 
     void pageKey(boolean next, Text label, A action) {
-        pageKey(next ? 261 : 182, next, label, action);
-    }
-
-    void pageKey(int x, boolean next, Text label, A action) {
         var b = new SnowPanel<A>(scope, 27, 16);
         b.tile(0, 0, 27, 16, action == null ? CARD : 0x30394f);
         b.arrow(12, 6, next, action == null ? 0xafbcd4 : ICE);
         Node<A> button = b.canvas.build();
         if (action != null) button = Node.target(label, action, button).key(next ? "pager.NEXT" : "pager.PREVIOUS");
-        canvas.at(x, 140, button);
+        canvas.at(next ? 261 : 182, 140, button);
     }
 
     private static Node<?> landscape() {
