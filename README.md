@@ -65,6 +65,10 @@ backup_enderchest: true        # 是否备份末影箱
 backup_exp: true               # 是否备份经验值
 ```
 
+> 定时备份和退出备份会先与该玩家在本服最新的一份备份比较。物品和经验都没变时不再重复保存，也不清理旧备份。只和最新一份比较，不和更早的备份比较。世界和位置不参与比较，因此列表里最新一份备份的世界和位置可能早于玩家最后所在的地方。最新一份备份缺失或损坏时会照常保存。手动、死亡和管理员备份每次都保存。
+>
+> Scheduled and quit backups are first compared with the player's newest backup on this server. If the items and experience are unchanged, nothing is saved and no old backup is removed. Only the newest backup is compared, not earlier ones. World and position are not compared, so the newest backup can show an earlier world and position than the player's last one. If the newest backup is missing or damaged, a new one is saved. Manual, death and administrator backups are always saved.
+
 > 上一轮定时备份仍有写入未完成时，跳过本轮，并记录一条包含上轮剩余写入数的警告。下一次定时检查时若已完成，则照常备份。死亡、退出、手动和管理员备份仍按提交顺序排队。
 > If a scheduled round is still writing, the next round is skipped with one warning showing the number of unfinished writes from that round. The next interval checks again. Death, quit, manual and admin backups still queue in submission order.
 
@@ -101,9 +105,9 @@ backup_exp: true               # 是否备份经验值
 | 命令 | 描述 | 权限 |
 |------|------|------|
 | `/backup` | 打开备份管理 GUI | `ultibackup.use` |
-| `/backup list` | 列出我的备份（最多显示 5 个） | `ultibackup.use` |
+| `/backup list` | 打开备份管理 GUI，与 `/backup` 相同 | `ultibackup.use` |
 | `/backup create` | 创建手动备份 | `ultibackup.use` 和 `ultibackup.create` |
-| `/backup restore <编号>` | 恢复指定编号的备份 | `ultibackup.use` 和 `ultibackup.restore` |
+| `/backup restore <编号>` | 恢复指定编号的备份（最新一份为 1，悬停列表中的条目可看到编号） | `ultibackup.use` 和 `ultibackup.restore` |
 | `/backup restore <编号> force` | 确认后恢复，校验失败也可以 | `ultibackup.use` 和 `ultibackup.restore` |
 | `/backup help` | 显示帮助信息 | `ultibackup.use` |
 
@@ -242,11 +246,13 @@ complete: true
 - 分页显示所有备份（每页 8 个，未加载材质包时使用普通对话框）
 - 选择备份查看详情，返回时保留页码。预览使用只读面板，无材质包时使用普通对话框。恢复（需要恢复权限）和删除都要再次确认。删除与备份写入按提交顺序在后台执行。等待结果时可以继续游戏。界面仍打开时会显示删除结果并刷新，已被清理的备份会提示不存在。
 - 显示备份时间、原因、位置信息
+- 恢复后显示结果页，可返回列表，也可按 Esc 关闭
 
 ### 备份预览
 
 - 三个标签页：背包 / 护甲与副手 / 末影箱
 - 只读模式，不可修改
+- 药水和药箭按自身颜色显示
 - 面板按背包位置显示 9×4 格，最下方是快捷栏。普通对话框每页最多列出九组物品，保留原格号和数量。悬停在物品图标上可查看真实类型、名称、耐久、附魔、药水效果和描述。描述最多显示 20 行，超出时提示剩余行数。类型和附魔随客户端语言显示，物品名和描述保留颜色。潜影盒和收纳袋最多列出 10 样物品，并提示剩余数量。空页会显示“没有物品”，未备份和读取失败会分别提示。切页时复用本次打开的内容，并重新检查权限和备份记录。关闭后直接回到游戏。
 
 ### 恢复确认

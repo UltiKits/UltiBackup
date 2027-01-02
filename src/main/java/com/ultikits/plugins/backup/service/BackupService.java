@@ -208,13 +208,38 @@ public class BackupService {
     /**
      * Writes a snapshot: the backup file and its checksum, the database row, and the pruning of old
      * backups. Reads nothing from the player, so it may run off the main thread.
+     * <p>
+     * A scheduled or quit backup whose items and experience match this player's newest backup on this server is
+     * not written, and nothing is pruned. Manual, death and administrator backups are always written.
      *
      * @param pending the snapshot {@link #snapshot} took
-     * @return the backup metadata, or {@code null} if the file could not be written
+     * @return the backup metadata, or {@code null} if the file could not be written or nothing had changed
      */
     public BackupMetadata write(PendingBackup pending) {
         synchronized (lockFor(pending.metadata.getPlayerUuid())) {
-            return writeAndPrune(pending);
+            return unchanged(pending) ? null : writeAndPrune(pending);
+        }
+    }
+
+    // World and position are left out: a restore does not apply them, and a login or lobby plugin may move the player.
+    private boolean unchanged(PendingBackup pending) {
+        String reason = pending.metadata.getBackupReason();
+        if (!"AUTO".equals(reason) && !"QUIT".equals(reason)) {
+            return false;
+        }
+        try {
+            List<BackupMetadata> saved = localBackups(pending.playerUuid, false);
+            if (saved.isEmpty() || saved.getFirst().getFilePath() == null) {
+                return false;
+            }
+            BackupMetadata newest = saved.getFirst();
+            File file = new File(dataDirectory, newest.getFilePath());
+            String source = BackupContent.readVerified(file, newest.getChecksum());
+            return source != null && BackupContent.parse(file, source)
+                .sameContent(BackupContent.parse(file, pending.content));
+        } catch (IOException | RuntimeException | StackOverflowError unavailable) {
+            // Save unless the newest backup is known to be intact and equal. The write reports a database failure.
+            return false;
         }
     }
 

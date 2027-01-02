@@ -257,7 +257,7 @@ public class ForceRestoreConfirmPage {
     private List<Text> wrapped(SnowPanel<Boolean> p, Text prefix, Text world) {
         String label = p.scope.plain(p.fit(prefix, 110, SMALL, false)).strip();
         String value = label + " " + p.scope.plain(world);
-        return p.wrap(value, 276);
+        return p.wrap(value, 276, SMALL);
     }
 
     private boolean worldRow(SnowPanel<Boolean> p, Text from, Text to, int y) {
@@ -323,7 +323,11 @@ public class ForceRestoreConfirmPage {
         }
     }
 
-    Text restore(Player viewer, Player target, BackupMetadata row, String world, boolean force) {
+    /** What a restore reported, and the color of its receipt. */
+    record Outcome(Text status, int color) {}
+
+    /** Restore if it is still allowed. Returns null when the reason for a refusal was already sent. */
+    Outcome restore(Player viewer, Player target, BackupMetadata row, String world, boolean force) {
         var restore = backupService.restoreBackup(viewer, target, row, world, force);
         if (restore.access() != RestoreAccess.ALLOWED) {
             answer(viewer, target, row, restore.access());
@@ -353,7 +357,9 @@ public class ForceRestoreConfirmPage {
         if (!force && restore.result() == BackupService.RestoreResult.CHECKSUM_FAILED) {
             send(viewer, "backup.message.checksum_hint");
         }
-        return status;
+        int color = restore.result() != BackupService.RestoreResult.SUCCESS ? RED
+            : force && !restore.checksumVerified() ? GOLD : GREEN;
+        return new Outcome(status, color);
     }
 
     private Text message(String path, Arg... arguments) {

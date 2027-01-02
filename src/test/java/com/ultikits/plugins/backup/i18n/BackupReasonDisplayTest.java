@@ -11,7 +11,6 @@ import com.ultikits.plugins.backup.service.BackupService;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
-import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
@@ -52,8 +51,8 @@ class BackupReasonDisplayTest {
         "SOMETHING_ELSE, zh, unknown, 未知",
         "death, en, death, On death"
     })
-    void listShowsCatalogueLabel(String reason, String code, String key, String label, ServerMock server) {
-        assertList(server, reason, code, key, label);
+    void listShowsCatalogueLabel(String reason, String code, String key, String label, ServerMock server, TestDialogs pages) {
+        assertList(server, pages, reason, code, key, label);
     }
 
     @ParameterizedTest
@@ -70,16 +69,16 @@ class BackupReasonDisplayTest {
     }
 
     @Test
-    void nullReasonShowsUnknown(ServerMock server) {
-        assertList(server, null, "en", "unknown", "Unknown");
+    void nullReasonShowsUnknown(ServerMock server, TestDialogs pages) {
+        assertList(server, pages, null, "en", "unknown", "Unknown");
     }
 
     @Test
-    void mappingIsLocaleIndependent(ServerMock server) {
+    void mappingIsLocaleIndependent(ServerMock server, TestDialogs pages) {
         Locale original = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-            assertList(server, "QUIT", "en", "quit", "On exit");
+            assertList(server, pages, "QUIT", "en", "quit", "On exit");
         } finally {
             Locale.setDefault(original);
         }
@@ -101,16 +100,14 @@ class BackupReasonDisplayTest {
         assertThat(PlainTextComponentSerializer.plainText().serialize(expected)).isEqualTo("Reason: On death");
     }
 
-    private void assertList(ServerMock server, String reason, String code, String key, String label) {
+    private void assertList(ServerMock server, TestDialogs pages, String reason, String code, String key, String label) {
         PlayerMock viewer = player(server, code);
         BackupMetadata saved = backups.createBackup(viewer, reason);
         assertThat(saved).isNotNull();
         assertThat(server.dispatchCommand(viewer, "backup list")).isTrue();
-        var assertion = new MessageAssertions(messages);
+        new DialogSteps(pages, new TestTime(server), viewer).settle();
+        assertThat(pages.layout(viewer).orElseThrow().lines()).contains(label);
         var reasonKey = messages.key("backup.reason." + key);
-        assertion.assertMessage(viewer, messages.key("backup.message.list_header"));
-        assertion.assertMessage(viewer, messages.key("backup.message.list_item"), Arg.number("number", 1),
-            Arg.string("time", saved.getFormattedTime()), Arg.text("reason", Text.of(reasonKey)));
         assertThat(PlainTextComponentSerializer.plainText().serialize(messages.render(reasonKey, viewer)))
             .isEqualTo(label);
         assertThat(viewer.nextComponentMessage()).isNull();

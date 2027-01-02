@@ -5,6 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- Scheduled and quit backups are no longer saved again when the player's items and experience match their newest backup on the same server. World and position are not compared. Manual, death and administrator backups are always saved.
+- The restore result now uses the same page style as the rest of the browser. Press Escape to close it or Back to return to the list.
+- Potions and tipped arrows in the preview panel show their own color.
+- Without the resource pack, the backup details fit a 1280x720 window at interface size 3, so Restore is visible without scrolling. List buttons show the time to the minute, and the tooltip shows the seconds.
+
+### Changed
+
+- `/backup list` opens the backup browser. Hover over an entry for the number used by `/backup restore <number>`. The chat list is gone, so overrides of `backup.message.no_backups`, `backup.message.list_header`, `backup.message.list_item` and `backup.message.list_more` no longer apply. To show the number with a customized `backup.panel.hint`, add `<number>`.
+
+### 修复
+
+- 玩家的物品和经验与其在本服最新的一份备份相同时，不再重复保存定时备份和退出备份。世界和位置不参与比较。手动、死亡和管理员备份每次都保存。
+- 恢复结果改用与其他备份页面一致的样式，可按 Esc 关闭，也可返回列表。
+- 预览面板中的药水和药箭按自身颜色显示。
+- 未加载材质包时，备份详情在 1280×720 窗口、界面尺寸 3 下可完整显示，无需滚动就能看到“恢复”。列表按钮的时间精确到分钟，悬停可查看秒数。
+
+### 变更
+
+- `/backup list` 改为打开备份列表界面。悬停在条目上可查看 `/backup restore <编号>` 使用的编号。聊天列表已移除，对 `backup.message.no_backups`、`backup.message.list_header`、`backup.message.list_item` 和 `backup.message.list_more` 的自定义不再生效。如果自定义过 `backup.panel.hint`，请加入 `<number>` 以显示编号。
+
 ## [5.1.1] - 2027-01-02
 
 Requires UltiTools-API 7.15.0 or later. To upgrade from 5.1.0, stop the server, back up your settings and data, replace the UltiBackup JAR and restart.

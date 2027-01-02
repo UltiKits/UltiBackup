@@ -2,6 +2,8 @@ package com.ultikits.plugins.backup.commands;
 
 import com.ultikits.plugins.backup.gui.ForceRestoreConfirmPage;
 import com.ultikits.plugins.backup.gui.RestoreDialogs;
+import com.ultikits.plugins.backup.gui.DialogSteps;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import com.ultikits.plugins.backup.UltiBackup;
 import com.ultikits.plugins.backup.config.BackupConfig;
 import com.ultikits.plugins.backup.entity.BackupContent;
@@ -69,27 +71,31 @@ class BackupCommandTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 3, 5, 6, 7, 8})
-    void listShowsExactlyFiveEntriesAtMost(int count) {
+    @ValueSource(ints = {0, 3, 9})
+    void listOpensTheBackupBrowser(int count, TestDialogs pages) {
         for (int index = 0; index < count; index++) {
             save(index + 1);
         }
         var rows = backups.getBackups(player.getUniqueId());
         dispatch("backup list");
-        if (count == 0) {
-            assertReply("no_backups");
-        } else {
-            assertReply("list_header");
-            for (int index = 0; index < Math.min(count, 5); index++) {
-                BackupMetadata row = rows.get(index);
-                assertReply("list_item", Arg.number("number", index + 1), Arg.string("time", row.getFormattedTime()),
-                    Arg.text("reason", Text.of(messages.key("backup.reason.manual"))));
-            }
-            if (count > 5) {
-                assertReply("list_more", Arg.number("count", count - 5));
-            }
-        }
+        var steps = new DialogSteps(pages, new TestTime(server), player);
+        steps.settle();
         assertThat(player.nextComponentMessage()).isNull();
+        assertThat(steps.keys()).filteredOn(key -> key.startsWith("row-"))
+            .containsExactlyElementsOf(rows.stream().limit(8).map(row -> "row-" + row.getId()).toList());
+        assertThat(steps.keys()).contains("create");
+        if (count == 9) {
+            steps.hit("pager.NEXT");
+            var last = pages.layout(player).orElseThrow().targets().stream()
+                .filter(t -> ("row-" + rows.getLast().getId()).equals(t.key())).findFirst().orElseThrow();
+            assertThat(last.hint()).as("the number /backup restore takes").startsWith("#9 · ");
+        }
+    }
+
+    @Test
+    void consoleStillCannotOpenTheList() {
+        assertThat(server.dispatchCommand(server.getConsoleSender(), "backup list")).isTrue();
+        assertThat(server.getConsoleSender().nextComponentMessage()).isNotNull();
     }
 
     @ParameterizedTest

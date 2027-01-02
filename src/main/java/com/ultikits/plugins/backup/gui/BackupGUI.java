@@ -11,6 +11,8 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.*;
 import com.ultikits.ultitools.ui.layout.*;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -64,9 +66,11 @@ public class BackupGUI {
     private enum Button implements Action { BACK, CREATE, PREVIEW, DELETE, RESTORE }
     private record Prompt(UiIntent<Boolean> dialog, ForceRestoreConfirmPage.Ticket ticket, Player target,
                           String world, boolean force) {}
-    private record State(List<BackupMetadata> rows, int page, BackupMetadata row, Prompt prompt, Text status) {
-        State detail(BackupMetadata selected) { return new State(rows, page, selected, null, null); }
-        State ask(Prompt question) { return new State(rows, page, row, question, null); }
+    private record State(List<BackupMetadata> rows, int page, BackupMetadata row, Prompt prompt, Text status,
+                         ForceRestoreConfirmPage.Outcome outcome) {
+        State detail(BackupMetadata selected) { return new State(rows, page, selected, null, null, null); }
+        State ask(Prompt question) { return new State(rows, page, row, question, null, null); }
+        State restored(ForceRestoreConfirmPage.Outcome result) { return new State(rows, page, row, null, null, result); }
     }
 
     public void open(Player viewer, UUID targetUuid, String targetName) {
@@ -127,7 +131,7 @@ public class BackupGUI {
         CompletionStage<State> load(int page, Text status) {
             return CompletableFuture.supplyAsync(() -> {
                 var rows = List.copyOf(backupService.getBackups(owner));
-                return new State(rows, Math.clamp(page, 1, pages(rows)), null, null, status);
+                return new State(rows, Math.clamp(page, 1, pages(rows)), null, null, status, null);
             }, scheduler.async());
         }
 
@@ -137,6 +141,7 @@ public class BackupGUI {
 
         UiIntent<?> view(State s) {
             if (s.prompt != null) return s.prompt.dialog;
+            if (s.outcome != null) return receipt(s.row, s.outcome);
             if (s.row != null) return detail(s.row);
             var title = message("backup.gui.title", Arg.string("player", name));
             boolean single = s.rows.size() == 1;
@@ -148,9 +153,15 @@ public class BackupGUI {
             if (pages(s.rows) > 1) plain.addBody(message("backup.gui.page_indicator", Arg.number("current", s.page),
                     Arg.number("total", pages(s.rows))));
             if (visible.isEmpty()) plain.addBody(message("backup.gui.empty"));
-            for (var backup : visible) {
-                plain.option(ChoiceOption.<Action>builder(new Select(backup), Text.plain(backup.getFormattedTime()))
-                    .detail(panel(reason(backup))).build());
+            int first = (s.page - 1) * ITEMS_PER_PAGE + 1;
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < visible.size(); i++) {
+                var backup = visible.get(i);
+                // A plain button has one line of 150 pixels. The tooltip keeps the seconds and the restore number.
+                String time = backup.getFormattedTime();
+                plain.option(ChoiceOption.<Action>builder(new Select(backup), Text.plain(time.substring(0, time.length() - 3)))
+                    .detail(panel(reason(backup)))
+                    .tooltip(Text.plain("#" + (first + i) + " · " + time)).build());
             }
             if (s.page > 1) plain.option(new Page(s.page - 1), message("backup.gui.previous_page"));
             if (s.page < pages(s.rows)) plain.option(new Page(s.page + 1), message("backup.gui.next_page"));
@@ -168,11 +179,10 @@ public class BackupGUI {
                     p.button(68, 152, message("backup.gui.create_new"), Kind.PRIMARY, "create", Button.CREATE, status);
                     return p.canvas.build();
                 }
-                long now = System.currentTimeMillis();
                 for (int i = 0; i < visible.size(); i++) {
                     var backup = visible.get(i);
                     Text age = age(Math.max(0, now - backup.getBackupTime()) / 60000);
-                    Text hint = message("backup.panel.hint", Arg.text("reason", reason(backup)), Arg.text("age", age));
+                    Text hint = message("backup.panel.hint", Arg.number("number", first + i), Arg.text("reason", reason(backup)), Arg.text("age", age));
                     p.card(i, visible.size() == 1 ? 288 : 142, backup, confirmation.shortReason(backup),
                         age, hint, new Select(backup));
                 }
@@ -197,6 +207,15 @@ public class BackupGUI {
 
         Text reason(BackupMetadata backup) { return message(backup.getReasonKey()); }
 
+        Layout<Action> receipt(BackupMetadata backup, ForceRestoreConfirmPage.Outcome outcome) {
+            Text title = message("backup.panel.result");
+            Text back = message("backup.gui.back");
+            var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK)
+                .addBody(panel(outcome.status())).cancel(message("backup.panel.leave")).option(Button.BACK, back).build();
+            return SnowPanel.page(title, plain, scope -> SnowPanel.receipt(scope, title, backup,
+                confirmation.shortReason(backup), outcome.status(), outcome.color(), back, Button.BACK));
+        }
+
         Layout<Action> detail(BackupMetadata backup) {
             String id = backup.getId();
             Text world = message("backup.gui.world", Arg.text("world", worldOf(messages, backup)));
@@ -204,7 +223,10 @@ public class BackupGUI {
             var info = List.of(message("backup.gui.reason", Arg.text("reason", panel(reason(backup)))),
                 world, message("backup.gui.location", Arg.string("location", position)),
                 message("backup.gui.level", Arg.number("level", backup.getExpLevel())));
-            var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK).body(info)
+            // One text and two button columns fit a 1280x720 window at interface size 3 without scrolling.
+            var lines = Component.join(JoinConfiguration.newlines(), info.stream().map(line -> messages.render(line, viewer)).toList());
+            var plain = Choice.<Action>builder(confirmation.summary(backup)).theme(Theme.DARK).columns(2)
+                .addBody(Text.literal(lines)).cancel(message("backup.panel.leave"))
                 .option(Button.BACK, message("backup.gui.back")).option(Button.PREVIEW, message("backup.gui.preview"))
                 .option(ChoiceOption.<Action>builder(Button.DELETE, message("backup.gui.delete")).tone(Tone.DANGER).build());
             boolean restore = backupService.mayRestore(viewer, self);
@@ -237,7 +259,7 @@ public class BackupGUI {
             boolean restoring = action == Button.RESTORE || s.prompt != null && s.prompt.target != null;
             if (!active(restoring)) return completedFuture(UiPage.end());
             if (action instanceof Page(int page)) return completedFuture(UiPage.next(
-                new State(s.rows, page, null, null, null)));
+                new State(s.rows, page, null, null, null, null)));
             if (action instanceof Select(BackupMetadata row)) return completedFuture(UiPage.next(s.detail(row)));
             if (action == Button.BACK) return completedFuture(UiPage.next(s.detail(null)));
             if (action == Button.CREATE) return create(s);
@@ -259,8 +281,8 @@ public class BackupGUI {
                 } else if (Boolean.TRUE.equals(action) && s.prompt != null
                         && confirmation.available(viewer, s.prompt.target, s.row)) {
                     if (!confirmation.consume(s.prompt.ticket)) return refresh(s, message("backup.message.not_found"));
-                    Text status = confirmation.restore(viewer, s.prompt.target, s.row, s.prompt.world, s.prompt.force);
-                    if (status != null) ui.show(viewer, Notice.builder(confirmation.summary(s.row)).theme(Theme.DARK).addBody(panel(status)).build());
+                    var outcome = confirmation.restore(viewer, s.prompt.target, s.row, s.prompt.world, s.prompt.force);
+                    if (outcome != null) return completedFuture(UiPage.next(s.restored(outcome)));
                 }
                 return completedFuture(UiPage.end());
             }, scheduler.entity(viewer));

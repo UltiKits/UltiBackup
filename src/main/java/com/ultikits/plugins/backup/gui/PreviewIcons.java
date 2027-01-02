@@ -4,6 +4,8 @@ import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.layout.Node;
 import org.bukkit.Material;
 import org.bukkit.Bukkit;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.PotionMeta;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -34,6 +36,36 @@ final class PreviewIcons {
         } catch (IllegalArgumentException invalid) {
             return false;
         }
+    }
+
+    /** An icon cannot carry a color, so potions and tipped arrows get theirs drawn inside the plain icon's outline. */
+    static <A> Node<A> draw(ItemStack item) {
+        if (!(item.getItemMeta() instanceof PotionMeta potion)) return draw(item.getType());
+        int color = potion.computeEffectiveColor().asRGB();
+        boolean arrow = item.getType() == Material.TIPPED_ARROW;
+        var art = new SnowPanel<A>(null, 16, 16);
+        art.canvas.at(0, 0, Node.icon(UiIcon.item(arrow ? Material.ARROW : item.getType()), 16));
+        if (arrow) {
+            art.rect(12, 2, 2, 2, color);
+            art.rect(10, 3, 2, 1, color);
+            art.rect(11, 4, 2, 1, color);
+            art.rect(12, 5, 1, 1, color);
+        } else {
+            art.rect(6, 8, 5, 5, color);
+            art.rect(5, 9, 7, 4, color);
+            art.rect(6, 13, 5, 1, mix(color, 0, 30));
+            art.rect(6, 9, 1, 2, mix(color, 0xffffff, 55));
+        }
+        return art.canvas.build();
+    }
+
+    private static int mix(int color, int other, int percent) {
+        int result = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int from = color >> shift & 0xff;
+            result |= from + ((other >> shift & 0xff) - from) * percent / 100 << shift;
+        }
+        return result;
     }
 
     static <A> Node<A> draw(Material item) {
