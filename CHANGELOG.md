@@ -5,6 +5,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- Scheduled and quit backups are no longer saved again when the player's items and experience match their newest backup on the same server, so repeated copies do not use up `max_backups_per_player`. World and position are not compared. Manual, death and administrator backups are always saved.
+
+### 修复
+
+- 玩家的物品和经验与其在本服最新的一份备份相同时，不再重复保存定时备份和退出备份，重复内容不会占用 `max_backups_per_player` 的名额。世界和位置不参与比较。手动、死亡和管理员备份每次都保存。
+
 ## [5.1.1] - 2027-01-02
 
 Requires UltiTools-API 7.15.0 or later. To upgrade from 5.1.0, stop the server, back up your settings and data, replace the UltiBackup JAR and restart.

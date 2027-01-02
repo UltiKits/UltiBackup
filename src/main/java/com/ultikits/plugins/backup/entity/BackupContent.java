@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Objects;
 
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -464,6 +466,33 @@ public class BackupContent {
         }
     }
     
+    /**
+     * Whether this backup and {@code other} hold the same items and experience. Parts are compared as items when
+     * their text differs: the order of an item's components in the text can change between server runs, and an
+     * earlier format or game version writes the same item differently. A part that was not captured equals only
+     * another part that was not captured, and a part that cannot be read back equals only identical text.
+     */
+    public boolean sameContent(BackupContent other) {
+        if (experienceCaptured != other.experienceCaptured || experienceCaptured
+                && (expLevel != other.expLevel || Float.compare(expProgress, other.expProgress) != 0)) {
+            return false;
+        }
+        try {
+            return sameItems(inventoryContents, other.inventoryContents, PART_INVENTORY)
+                && sameItems(armorContents, other.armorContents, PART_ARMOR)
+                && sameItems(enderchestContents, other.enderchestContents, PART_ENDERCHEST)
+                && (Objects.equals(offhandItem, other.offhandItem) || offhandItem != null && other.offhandItem != null
+                    && Objects.equals(readItem(offhandItem, PART_OFFHAND), readItem(other.offhandItem, PART_OFFHAND)));
+        } catch (UnreadablePartException unreadable) {
+            return false;
+        }
+    }
+
+    private static boolean sameItems(String first, String second, String part) {
+        return Objects.equals(first, second) || first != null && second != null
+            && Arrays.equals(readItems(first, part), readItems(second, part));
+    }
+
     /**
      * The first part, in the order inventory, armor, off-hand, ender chest, whose stored text is
      * not blank but cannot be read back, or {@code null} when every part reads back.

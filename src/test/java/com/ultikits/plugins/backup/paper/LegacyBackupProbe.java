@@ -16,6 +16,7 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +25,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 final class LegacyBackupProbe {
     private static final NamespacedKey MARKER = new NamespacedKey("backup_probe", "marker");
@@ -58,9 +60,26 @@ final class LegacyBackupProbe {
                     .invoke(content, restored.player(), true, true, true);
 
             assertRestoredState(restored);
+            Object current = contentType.getMethod("fromPlayer", Player.class, boolean.class, boolean.class, boolean.class)
+                    .invoke(null, restored.player(), true, true, true);
+            var same = contentType.getMethod("sameContent", contentType);
+            expect("content unchanged by the format and game version, compared off the server thread", true,
+                    CompletableFuture.supplyAsync(() -> invoke(same, content, current)).join());
+            restored.enderChest.setItem(26, new ItemStack(Material.DIAMOND, 12));
+            Object changed = contentType.getMethod("fromPlayer", Player.class, boolean.class, boolean.class, boolean.class)
+                    .invoke(null, restored.player(), true, true, true);
+            expect("changed ender chest", false, same.invoke(content, changed));
             expect("original YAML bytes unchanged", true, Arrays.equals(original, Files.readAllBytes(fixture)));
         } finally {
             Files.deleteIfExists(fixture);
+        }
+    }
+
+    private static Object invoke(Method method, Object target, Object argument) {
+        try {
+            return method.invoke(target, argument);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
         }
     }
 
@@ -120,6 +139,9 @@ final class LegacyBackupProbe {
                                 Arrays.fill(armor, null);
                                 offhand = null;
                             }
+                            case "getStorageContents" -> { return storage.clone(); }
+                            case "getArmorContents" -> { return armor.clone(); }
+                            case "getItemInOffHand" -> { return offhand; }
                             case "setItem" -> storage[(int) args[0]] = (ItemStack) args[1];
                             case "setArmorContents" -> System.arraycopy(args[0], 0, armor, 0, armor.length);
                             case "setItemInOffHand" -> offhand = (ItemStack) args[0];
@@ -132,6 +154,8 @@ final class LegacyBackupProbe {
                         switch (method.getName()) {
                             case "getInventory" -> { return inventory; }
                             case "getEnderChest" -> { return enderChest; }
+                            case "getLevel" -> { return level; }
+                            case "getExp" -> { return exp; }
                             case "setLevel" -> level = (int) args[0];
                             case "setExp" -> exp = (float) args[0];
                             default -> throw new AssertionError(method);

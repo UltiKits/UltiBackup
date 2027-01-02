@@ -470,7 +470,7 @@ class BackupServiceTest {
     @Test
     void overlappingAutoRoundSkipsOnlyScheduledSnapshots() throws Exception {
         var owner = player("Owner", true);
-        player("Other", true);
+        var other = player("Other", true);
         config.setAutoBackupEnabled(true);
         var reasons = new ArrayList<String>();
         var secondInsert = new CountDownLatch(1);
@@ -490,6 +490,7 @@ class BackupServiceTest {
                 assertThat(secondInsert.await(5, TimeUnit.SECONDS)).isTrue();
                 service.createBackupAsync(owner, "DEATH");
                 service.autoBackupAll();
+                owner.setLevel(owner.getLevel() + 1);
                 service.createBackupAsync(owner, "QUIT");
                 service.createBackupAsync(owner, "MANUAL", ignored -> {});
                 service.saveAllOnlinePlayersAsync(ignored -> {});
@@ -497,6 +498,8 @@ class BackupServiceTest {
                 release.countDown();
             }
             StorageFault.awaitWrites(service);
+            owner.setLevel(owner.getLevel() + 1);
+            other.setLevel(other.getLevel() + 1);
             service.autoBackupAll();
             StorageFault.awaitWrites(service);
             assertThat(reasons).containsExactly("AUTO", "AUTO", "DEATH", "QUIT", "MANUAL",
