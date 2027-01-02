@@ -24,7 +24,6 @@ Apply the overrides with `/ul reload UltiBackup` after upgrading and restarting 
 | `backup.message.restore_failed` | `§c✖ 恢复备份失败！` | `§c✖ Failed to restore backup!` |
 | `backup.message.restore_cancelled` | `§7已取消恢复操作。` | `§7Restore operation cancelled.` |
 | `backup.message.deleted` | `§a✔ 备份已删除！` | `§a✔ Backup deleted!` |
-| `backup.message.no_backups` | `§e你没有任何备份。` | `§eYou have no backups.` |
 | `backup.message.invalid_number` | `§c无效的备份编号！` | `§cInvalid backup number!` |
 | `backup.message.not_found` | `§c找不到指定的备份！` | `§cBackup not found!` |
 | `backup.message.load_failed` | `§c无法加载备份文件！` | `§cFailed to load backup file!` |
@@ -35,9 +34,6 @@ Apply the overrides with `/ul reload UltiBackup` after upgrading and restarting 
 | `backup.message.saveall_complete` | `§a✔ 已为 {COUNT} 名玩家创建备份！` | `§a✔ Created backups for {COUNT} players!` |
 | `backup.message.checksum_failed` | `§c⚠ 警告：备份文件校验失败！` | `§c⚠ Warning: Backup file checksum verification failed!` |
 | `backup.message.checksum_hint` | `§e文件可能已被修改或损坏。如果仍要恢复，请使用强制恢复功能。` | `§eThe file may have been modified or corrupted. Use force restore if you still want to proceed.` |
-| `backup.message.list_header` | `§6=== 你的备份 ===` | `§6=== Your Backups ===` |
-| `backup.message.list_item` | `§e{NUMBER}. §f{TIME} {REASON}` | `§e{NUMBER}. §f{TIME} {REASON}` |
-| `backup.message.list_more` | `§7... 还有 {COUNT} 个备份` | `§7... and {COUNT} more backups` |
 | `backup.gui.title` | `§6背包备份 §7- {PLAYER}` | `§6Inventory Backup §7- {PLAYER}` |
 | `backup.gui.reason` | `§7原因: {REASON}` | `§7Reason: {REASON}` |
 | `backup.gui.world` | `§7世界: §f{WORLD}` | `§7World: §f{WORLD}` |
