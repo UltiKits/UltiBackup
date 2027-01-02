@@ -245,7 +245,10 @@ class BackupListenerTest {
         assertReply(viewer, "restored");
         assertReply(target, "restored_by_admin", Arg.string("admin", viewer.getName()));
         assertThat(target.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
-        assertThat(steps.pages().current(viewer).orElseThrow().body()).contains("✔ Backup restored successfully!");
+        assertThat(steps.pages().layout(viewer).orElseThrow().lines())
+            .contains("Restore result", target.getName(), "Backup restored successfully!", "Back");
+        steps.hit("back");
+        assertThat(steps.keys()).anyMatch(k -> k.startsWith("row-"));
     }
 
     @ParameterizedTest

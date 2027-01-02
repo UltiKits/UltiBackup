@@ -14,7 +14,8 @@ import static com.ultikits.ultitools.ui.layout.FontSize.*;
 /** Coordinates are panel pixels. Text baselines share the nine-pixel grid. */
 final class SnowPanel<A> {
     static final int INK = 0x151929, CARD = 0x252c41, WHITE = 0xfff9ee, MUTED = 0xc0c9df,
-        ICE = 0x9edaff, GOLD = 0xffdb87, RED = 0xffa39b;
+        ICE = 0x9edaff, GOLD = 0xffdb87, RED = 0xffa39b,
+        GREEN = 0x91edb4;
     private static final Node<?> LANDSCAPE = landscape();
     private static final Node<?> HOURGLASS = hourglass();
     private final int height;
@@ -61,13 +62,13 @@ final class SnowPanel<A> {
         return Text.plain(value.substring(0, end) + "...");
     }
 
-    List<Text> wrap(String value, int width) {
+    List<Text> wrap(String value, int width, FontSize size) {
         var lines = new ArrayList<Text>();
         for (int start = 0; start < value.length();) {
             int end = start;
             while (end < value.length()) {
                 int next = value.offsetByCodePoints(end, 1);
-                if (scope.width(Text.plain(value.substring(start, next)), SMALL, false) > width) break;
+                if (scope.width(Text.plain(value.substring(start, next)), size, false) > width) break;
                 end = next;
             }
             if (end == start) throw new IllegalArgumentException("Glyph exceeds panel width");
@@ -78,8 +79,7 @@ final class SnowPanel<A> {
     }
 
     void result(Text status) {
-        String value = clean(scope.plain(status)).replaceAll("[✔✖⚠]", "").strip();
-        var lines = wrap(value, 256);
+        var lines = wrap(withoutMark(status), 256, SMALL);
         // Six lines leave four rows of two-line cards. Longer overrides need the plain dialog.
         if (lines.size() > 6) throw new IllegalArgumentException("Result exceeds the list panel");
         int h = Math.max(27, lines.size() * 9);
@@ -91,6 +91,39 @@ final class SnowPanel<A> {
             label(26, y, line, SMALL, WHITE, false);
             y += 9;
         }
+    }
+
+    private String withoutMark(Text status) {
+        return clean(scope.plain(status)).replaceAll("[✔✖⚠]", "").strip();
+    }
+
+    /** The outcome of a restore, with a drawn mark in place of the message's own. */
+    static <A> Node<A> receipt(BuildScope scope, Text title, BackupMetadata row, Text reason, Text status, int color,
+                               Text back, A action) {
+        var measure = new SnowPanel<A>(scope, 288, 162);
+        var lines = measure.wrap(measure.withoutMark(status), 248, BODY);
+        // Longer overrides need the plain dialog.
+        if (lines.size() > 6) throw new IllegalArgumentException("Result exceeds the receipt panel");
+        int card = 11 + lines.size() * 10;
+        var p = new SnowPanel<A>(scope, 288, Math.max(108, 57 + card + 31));
+        p.header(title, Text.plain(row.getPlayerName()));
+        p.summary(row, reason);
+        p.tile(0, 57, 288, card, CARD);
+        p.rect(0, 58, 2, card - 2, color);
+        if (color == GREEN) {
+            for (int i = 0; i < 3; i++) p.rect(9 + i, 64 + i, 2, 2, color);
+            for (int i = 0; i < 5; i++) p.rect(12 + i, 65 - i, 2, 2, color);
+        } else {
+            p.rect(12, 61, 2, 5, color);
+            p.rect(12, 68, 2, 2, color);
+        }
+        int y = 63;
+        for (Text line : lines) {
+            p.label(26, y, line, BODY, color, false);
+            y += 10;
+        }
+        p.button(68, 152, back, Kind.PRIMARY, "back", action, back);
+        return p.canvas.build();
     }
 
     void label(int x, int y, Text text, FontSize size, int color, boolean bold) {

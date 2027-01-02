@@ -106,6 +106,23 @@ class BackupMenusTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void restoreReceiptMatchesTheOtherPagesAndCloses(boolean damaged, TestDialogs pages) throws Exception {
+        owner.setLocale(Locale.ENGLISH);
+        if (damaged) Files.writeString(saved.getBackupFile().toPath(), "# changed\n", StandardOpenOption.APPEND);
+        restore();
+        steps.answer(true);
+        var receipt = pages.layout(owner).orElseThrow();
+        assertThat(receipt.lines()).contains("Restore result", "Owner", saved.getFormattedTime(), "Manual",
+            damaged ? "Backup force-restored despite a failed checksum!" : "Backup restored successfully!", "Back");
+        assertThat(steps.keys()).containsExactly("back");
+        pages.close(owner);
+        steps.settle();
+        assertThat(pages.current(owner)).isEmpty();
+        assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+    }
+
     private void restore() {
         steps.hit("row-");
         steps.hit("restore-");
@@ -403,6 +420,8 @@ class BackupMenusTest {
             var fallback = (Choice<? extends A>) layout.fallback();
             assertThat(fallback.explicitTheme()).isSameAs(Theme.DARK);
             assertUnstyled(fallback.title());
+            assertThat(fallback.columns()).isEqualTo(layout.title().equals(com.ultikits.ultitools.text.Text.of(
+                messages.key("backup.panel.result"))) ? 1 : 2);
             fallback.options().forEach(option -> assertUnstyled(option.label()));
             if (layout.root() instanceof UiComponent<?> component) {
                 var scope = TestLayout.scope(layout, Locale.ENGLISH, text -> messages.render(text, owner));
@@ -437,7 +456,11 @@ class BackupMenusTest {
             assertThat(pages.layout(owner)).isEmpty();
             pages.clickName(owner, pages.current(owner).orElseThrow().buttons().getFirst());
             steps.settle();
-            assertThat(pages.current(owner).orElseThrow().body()).contains("Reason: Manual");
+            var detail = pages.current(owner).orElseThrow();
+            assertThat(detail.buttons()).startsWith("Back", "Preview", "Delete", "Restore");
+            // 240 scaled pixels minus the 33 pixel header and footer: one text and two button rows fit, four texts do not.
+            assertThat(detail.body()).singleElement().satisfies(text -> assertThat(text.lines())
+                .hasSize(4).startsWith("Reason: Manual", "World: world").endsWith("Level: 0"));
             pages.clickName(owner, "Delete");
             steps.settle();
             assertThat(pages.current(owner).orElseThrow().buttons()).startsWith("Cancel", "Delete");
@@ -449,6 +472,8 @@ class BackupMenusTest {
             assertThat(owner.getInventory().getItem(0).getType()).isEqualTo(Material.DIRT);
             steps.answer(true);
             assertThat(owner.getInventory().getItem(0)).isEqualTo(new ItemStack(Material.DIAMOND, 3));
+            assertThat(pages.current(owner).orElseThrow().body()).containsExactly("✔ Backup restored successfully!");
+            assertThat(pages.current(owner).orElseThrow().buttons()).containsExactly("Back", "Leave");
             browser.open(owner, owner.getUniqueId(), owner.getName());
             steps.settle();
             pages.clickName(owner, pages.current(owner).orElseThrow().buttons().getFirst());

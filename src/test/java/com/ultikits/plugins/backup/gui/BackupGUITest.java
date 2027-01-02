@@ -60,6 +60,27 @@ class BackupGUITest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh-CN"})
+    void receiptsShowTheWholeResult(String language) {
+        var locale = Locale.forLanguageTag(language);
+        var row = BackupMetadata.builder().playerUuid(java.util.UUID.randomUUID().toString())
+            .playerName("WWWWWWWWWWWWWWWW").backupReason("DEATH").build();
+        var title = Text.of(messages.key("backup.panel.result"));
+        for (String key : List.of("restored", "force_restored", "force_restored_verified", "restore_failed",
+                "file_unavailable", "load_failed", "checksum_failed", "custom")) {
+            var status = key.equals("custom") ? Text.plain("Check the server console for details. ".repeat(6).strip())
+                : Text.of(messages.key("backup.message." + key));
+            var plain = Choice.<Boolean>builder(title).option(false, title).build();
+            var page = SnowPanel.page(title, plain, scope -> SnowPanel.receipt(scope, title, row,
+                Text.of(messages.key("backup.panel.death")), status, SnowPanel.GREEN, Text.plain("Back"), false));
+            var scope = TestLayout.scope(page, locale, text -> messages.render(text, locale));
+            String expected = scope.plain(status).replaceAll("[✔✖⚠]", "").strip();
+            var lines = TestLayout.record(page, scope).lines();
+            assertThat(String.join("", lines)).as(key).contains(expected, scope.plain(title), row.getPlayerName());
+        }
+    }
+
     private String plainCount;
 
     @ParameterizedTest
