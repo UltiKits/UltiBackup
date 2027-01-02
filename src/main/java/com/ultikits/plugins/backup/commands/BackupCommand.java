@@ -61,28 +61,11 @@ public class BackupCommand extends BaseCommandExecutor {
     }
     
     /**
-     * List backups.
+     * Open the same backup list as the bare command.
      */
     @CmdMapping(format = "list")
     public void listBackups(@CmdSender Player player) {
-        List<BackupMetadata> backups = backupService.getBackups(player.getUniqueId());
-        
-        if (backups.isEmpty()) {
-            send(player, "backup.message.no_backups");
-            return;
-        }
-        
-        send(player, "backup.message.list_header");
-        for (int i = 0; i < Math.min(5, backups.size()); i++) {
-            BackupMetadata backup = backups.get(i);
-            send(player, "backup.message.list_item",
-                Arg.number("number", i + 1),
-                Arg.string("time", backup.getFormattedTime()),
-                Arg.text("reason", Text.of(messages.key(backup.getReasonKey()))));
-        }
-        if (backups.size() > 5) {
-            send(player, "backup.message.list_more", Arg.number("count", backups.size() - 5));
-        }
+        openBackups(player);
     }
     
     /**

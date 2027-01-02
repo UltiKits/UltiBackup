@@ -66,7 +66,6 @@ class UltiBackupLanguageCatalogueTest {
     private static final String[] REASONS = {"backup.reason.manual", "backup.reason.auto", "backup.reason.death",
             "backup.reason.quit", "backup.reason.admin", "backup.reason.unknown"};
     static final List<DynamicSite> DYNAMIC_KEY_SITES = List.of(
-            new DynamicSite(MAIN + "commands/BackupCommand.java", "backup.getReasonKey()", "Stored reason", REASONS),
             new DynamicSite(MAIN + "gui/BackupGUI.java", "backup.getReasonKey()", "Stored reason", REASONS),
             new DynamicSite(MAIN + "gui/BackupPreviewGUI.java", "row.getReasonKey()", "Stored reason", REASONS),
             new DynamicSite(MAIN + "gui/BackupPreviewGUI.java", "section.label", "Preview section label",
