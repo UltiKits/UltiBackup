@@ -225,7 +225,9 @@ resource to diff against.
 
 **The six `backup.reason.*` language keys are not configuration.** They label a backup's stored
 reason in `/backup list`, the backup details and the backup preview's info panel, in the
-server's `language` (`BackupMetadata#getReasonKey`, `#getReasonDisplay`). They are called out here
+configured language (`BackupMetadata#getReasonKey`). The five known English defaults match the panel
+labels (On death, On exit, Manual, Admin and Auto). The `/backup saveall` reply and scheduled backup
+log use `1 player` for one successful backup and `players` for larger counts. These keys are called out here
 because every config row above documents inclusion toggles that feed backup CONTENT, and this is the
 one place a reader might expect the reason label to be config-adjacent and find it is not. Before
 `UltiKits/UltiBackup#15` the display method returned the raw constant, so these keys were never used.

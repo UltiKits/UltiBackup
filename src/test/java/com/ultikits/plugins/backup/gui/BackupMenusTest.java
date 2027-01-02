@@ -437,7 +437,7 @@ class BackupMenusTest {
             assertThat(pages.layout(owner)).isEmpty();
             pages.clickName(owner, pages.current(owner).orElseThrow().buttons().getFirst());
             steps.settle();
-            assertThat(pages.current(owner).orElseThrow().body()).contains("Reason: Manual Backup");
+            assertThat(pages.current(owner).orElseThrow().body()).contains("Reason: Manual");
             pages.clickName(owner, "Delete");
             steps.settle();
             assertThat(pages.current(owner).orElseThrow().buttons()).startsWith("Cancel", "Delete");

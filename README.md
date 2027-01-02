@@ -275,6 +275,7 @@ complete: true
 
 在框架配置中使用 `language: auto` 时，玩家收到其客户端语言的消息；控制台使用 `fallback-language`。
 要覆盖内置文案，请在 `plugins/UltiTools/pluginConfig/UltiBackup/messages/<locale>.yml` 中写入要替换的键，再执行 `/ul reload UltiBackup`。
+只有一人备份成功时，`/backup saveall` 回执和自动备份日志分别使用 `backup.message.saveall_complete_one` 和 `backup.log.auto_completed_one`。旧文件缺少这些键时会使用内置文案。
 升级不会自动导入 `lang/` 中的自定义内容；按[旧文案对照表](docs/migration-6x-to-7x.md)迁移键名、MiniMessage 颜色和命名参数。
 
 升级前请停服，并另存 `plugins/UltiTools/backups/`、数据库和已有的 `plugins/UltiTools/backup-server-id` 文件。从 4.0.0 或更高版本换回 3.0.0 时请还原这份副本；

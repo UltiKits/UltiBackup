@@ -851,7 +851,10 @@ public class BackupService {
             return;
         }
         saveAllAsync("AUTO", count -> {
-            if (count > 0) {
+            if (count == 1) {
+                plugin.getLogger().info(ConsoleText.render(messages, "backup.log.auto_completed_one",
+                    Arg.number("count", count)));
+            } else if (count > 1) {
                 plugin.getLogger().info(ConsoleText.render(messages, "backup.log.auto_completed",
                     Arg.number("count", count)));
             }

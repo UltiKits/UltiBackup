@@ -58,7 +58,7 @@ class BackupCommandThreadingTest {
     @ParameterizedTest
     @CsvSource({
         "backup create, MANUAL, created",
-        "backup saveall, ADMIN, saveall_complete",
+        "backup saveall, ADMIN, saveall_complete_one",
         "backup admin create ThreadTarget, ADMIN, admin_created"
     })
     void dispatchReadsOnTheMainThreadAndPersistsOffIt(String command, String reason, String reply,
@@ -103,7 +103,7 @@ class BackupCommandThreadingTest {
             }
 
             Arg[] arguments = switch (reply) {
-                case "saveall_complete" -> new Arg[]{Arg.number("count", 1)};
+                case "saveall_complete_one" -> new Arg[]{Arg.number("count", 1)};
                 case "admin_created" -> new Arg[]{Arg.string("player", player.getName())};
                 default -> new Arg[0];
             };

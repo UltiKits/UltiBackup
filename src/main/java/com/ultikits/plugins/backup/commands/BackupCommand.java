@@ -174,7 +174,13 @@ public class BackupCommand extends BaseCommandExecutor {
         
         // Not @RunAsync: every inventory is read here, on the main thread; only the writes run
         // asynchronously (UltiKits/UltiBackup#13)
-        backupService.saveAllOnlinePlayersAsync(count -> send(sender, "backup.message.saveall_complete", Arg.number("count", count)));
+        backupService.saveAllOnlinePlayersAsync(count -> {
+            if (count == 1) {
+                send(sender, "backup.message.saveall_complete_one", Arg.number("count", count));
+            } else {
+                send(sender, "backup.message.saveall_complete", Arg.number("count", count));
+            }
+        });
     }
     
     /**
