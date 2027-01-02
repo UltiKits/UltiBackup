@@ -242,6 +242,36 @@ class BackupPreviewGUITest {
         assertThat(PreviewIcons.draw(Material.ENCHANTED_GOLDEN_APPLE).toString()).contains("GOLDEN_APPLE").doesNotContain("ENCHANTED");
     }
 
+    @ParameterizedTest
+    @CsvSource({"POTION,f82423", "SPLASH_POTION,2552a5", "LINGERING_POTION,cd5cab", "TIPPED_ARROW,4e9331"})
+    void potionsAndTippedArrowsUseTheirOwnColor(Material type, String hex) throws Exception {
+        int rgb = Integer.parseInt(hex, 16);
+        // MockBukkit does not compute a potion's color and drops a custom one when it reads an item back.
+        var item = spy(new ItemStack(type));
+        var meta = spy((org.bukkit.inventory.meta.PotionMeta) item.getItemMeta());
+        doReturn(org.bukkit.Color.fromRGB(rgb)).when(meta).computeEffectiveColor();
+        doReturn(meta).when(item).getItemMeta();
+        var row = backups.createBackup(viewer, "MANUAL");
+        var content = spy(backups.loadBackupContent(row));
+        var items = new ItemStack[36];
+        java.util.Arrays.fill(items, item);
+        doReturn(items).when(content).getInventoryItems();
+        var service = mock(BackupService.class);
+        when(service.loadBackupContent(row)).thenReturn(content);
+        var field = BackupPreviewGUI.class.getDeclaredField("backupService");
+        field.setAccessible(true);
+        field.set(preview, service);
+        Layout<?> layout;
+        try { layout = capture(row); } finally { field.set(preview, backups); }
+        var scope = TestLayout.scope(layout, viewer.locale(), text -> messages.render(text, viewer));
+        var root = ((com.ultikits.ultitools.ui.layout.UiComponent<?>) layout.root()).build(scope);
+        String json = new com.google.gson.Gson().toJson(BackupGUITest.tree(root, scope, 288, 162));
+        System.out.println("Preview layout JSON " + type + " " + json.length());
+        assertThat(json.length()).isLessThan(160 * 1024);
+        assertThat(json).contains("\"fill\":" + rgb, type == Material.TIPPED_ARROW ? "ARROW" : type.name()).doesNotContain("TIPPED_ARROW");
+        assertThat(steps.hints()).hasSize(36);
+    }
+
     @Test
     void longPanelLabelsKeepTabs() throws Exception {
         var layout = capture(backups.createBackup(viewer, "MANUAL"));

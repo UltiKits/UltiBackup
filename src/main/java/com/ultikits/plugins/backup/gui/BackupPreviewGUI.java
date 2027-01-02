@@ -214,7 +214,7 @@ public class BackupPreviewGUI {
                 if (item.isEmpty()) continue;
                 // The renderer repeats the hint for each hit region. Keep it on the icon only.
                 var cell = new SnowPanel<Page>(scope, 17, 16);
-                cell.canvas.at(0, 0, PreviewIcons.draw(item.getType()));
+                cell.canvas.at(0, 0, PreviewIcons.draw(item));
                 if (item.getAmount() > 1) {
                     Text amount = Text.plain(String.valueOf(item.getAmount()));
                     int left = Math.max(0, 16 - scope.width(amount, SMALL, false));
