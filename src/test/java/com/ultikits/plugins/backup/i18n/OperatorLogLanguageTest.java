@@ -230,7 +230,7 @@ class OperatorLogLanguageTest {
         StorageFault.awaitWrites(service);
         new TestTime(server).advanceTicks(1);
         assertThat(service.getBackups(player.getUniqueId())).hasSize(1).allMatch(service::verifyChecksum);
-        assertLogged(Level.INFO, "backup.log.auto_completed", Arg.number("count", 1));
+        assertLogged(Level.INFO, "backup.log.auto_completed_one", Arg.number("count", 1));
     }
 
     @Test

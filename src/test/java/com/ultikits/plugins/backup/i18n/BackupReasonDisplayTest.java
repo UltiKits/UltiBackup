@@ -38,11 +38,11 @@ class BackupReasonDisplayTest {
 
     @ParameterizedTest(name = "{0} in {1} shows {3}")
     @CsvSource({
-        "DEATH, en, death, Death Backup",
-        "QUIT, en, quit, Quit Backup",
-        "AUTO, en, auto, Auto Backup",
-        "MANUAL, en, manual, Manual Backup",
-        "ADMIN, en, admin, Admin Backup",
+        "DEATH, en, death, On death",
+        "QUIT, en, quit, On exit",
+        "AUTO, en, auto, Auto",
+        "MANUAL, en, manual, Manual",
+        "ADMIN, en, admin, Admin",
         "DEATH, zh, death, 死亡备份",
         "QUIT, zh, quit, 退出备份",
         "AUTO, zh, auto, 自动备份",
@@ -50,10 +50,23 @@ class BackupReasonDisplayTest {
         "ADMIN, zh, admin, 管理员备份",
         "SOMETHING_ELSE, en, unknown, Unknown",
         "SOMETHING_ELSE, zh, unknown, 未知",
-        "death, en, death, Death Backup"
+        "death, en, death, On death"
     })
     void listShowsCatalogueLabel(String reason, String code, String key, String label, ServerMock server) {
         assertList(server, reason, code, key, label);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "backup.message.saveall_complete_one, 1, ✔ Created backup for 1 player!",
+        "backup.message.saveall_complete, 2, ✔ Created backups for 2 players!",
+        "backup.log.auto_completed_one, 1, Auto backup completed: 1 player",
+        "backup.log.auto_completed, 2, Auto backup completed: 2 players"
+    })
+    void englishCompletionMessages(String key, int count, String expected, ServerMock server) {
+        var text = Text.of(messages.key(key), Arg.number("count", count));
+        assertThat(PlainTextComponentSerializer.plainText().serialize(messages.render(text, player(server, "en"))))
+            .isEqualTo(expected);
     }
 
     @Test
@@ -66,7 +79,7 @@ class BackupReasonDisplayTest {
         Locale original = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-            assertList(server, "QUIT", "en", "quit", "Quit Backup");
+            assertList(server, "QUIT", "en", "quit", "On exit");
         } finally {
             Locale.setDefault(original);
         }
@@ -84,8 +97,8 @@ class BackupReasonDisplayTest {
             Arg.text("reason", Text.of(messages.key("backup.reason.death")))), viewer);
         var detail = pages.layout(viewer).orElseThrow();
         assertThat(detail.lines()).contains("On death");
-        assertThat(detail.targets()).anyMatch(t -> "Death Backup".equals(t.hint()));
-        assertThat(PlainTextComponentSerializer.plainText().serialize(expected)).isEqualTo("Reason: Death Backup");
+        assertThat(detail.targets()).anyMatch(t -> "On death".equals(t.hint()));
+        assertThat(PlainTextComponentSerializer.plainText().serialize(expected)).isEqualTo("Reason: On death");
     }
 
     private void assertList(ServerMock server, String reason, String code, String key, String label) {

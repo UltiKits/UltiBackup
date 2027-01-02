@@ -5,6 +5,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [5.1.1] - 2027-01-02
+
+Requires UltiTools-API 7.15.0 or later. To upgrade from 5.1.0, stop the server, back up your settings and data, replace the UltiBackup JAR and restart.
+
+### Fixed
+
+- The English `/backup saveall` reply and automatic backup log now say `1 player` when one backup succeeds.
+- Backup lists and plain dialogs use the same English labels as the panel — On death, On exit, Manual, Admin and Auto. Existing message overrides stay in place. To customize singular messages, add `backup.message.saveall_complete_one` and `backup.log.auto_completed_one`.
+
+### 修复
+
+需要 UltiTools-API 7.15.0 或更高版本。从 5.1.0 升级时，请先停服，备份设置和数据，替换 UltiBackup JAR 后重启。
+
+- 只有一人备份成功时，`/backup saveall` 的英文回执和自动备份英文日志改用单数 `1 player`。
+- 列表和普通对话框的英文备份原因与面板一致。已有自定义消息会保留。需要自定义单数消息时，可添加 `backup.message.saveall_complete_one` 和 `backup.log.auto_completed_one`。
+
 ## [5.1.0] - 2027-01-01
 
 Requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, stop the server, back up your settings and data, replace the UltiBackup JAR and restart. Keep your settings and saved backups unchanged. For earlier versions, read the 5.0.0 notes first.
