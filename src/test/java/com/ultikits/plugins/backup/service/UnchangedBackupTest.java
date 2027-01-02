@@ -28,6 +28,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -150,6 +151,31 @@ class UnchangedBackupTest {
         quit();
         assertThat(reasons()).containsExactly("QUIT", "QUIT");
         assertThat(backups.verifyChecksum(backups.getBackups(player.getUniqueId()).getFirst())).isTrue();
+    }
+
+    private void quitWhileComparisonThrows(Error error) throws Exception {
+        var thrown = new AtomicBoolean();
+        try (var ignored = new StorageFault(backups, (actual, method, arguments) -> {
+            if (method.getName().equals("query") && thrown.compareAndSet(false, true)) throw error;
+            return StorageFault.run(actual, method, arguments);
+        })) {
+            quit();
+        }
+        assertThat(thrown).as("the comparison was reached").isTrue();
+    }
+
+    @Test
+    void stackOverflowWhileComparingStillSavesTheBackup() throws Exception {
+        quit();
+        quitWhileComparisonThrows(new StackOverflowError("comparison"));
+        assertThat(reasons()).containsExactly("QUIT", "QUIT");
+    }
+
+    @Test
+    void outOfMemoryWhileComparingIsNotSwallowed() throws Exception {
+        quit();
+        quitWhileComparisonThrows(new OutOfMemoryError("comparison"));
+        assertThat(reasons()).containsExactly("QUIT");
     }
 
     @Test

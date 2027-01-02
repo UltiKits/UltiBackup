@@ -237,7 +237,7 @@ public class BackupService {
             String source = BackupContent.readVerified(file, newest.getChecksum());
             return source != null && BackupContent.parse(file, source)
                 .sameContent(BackupContent.parse(file, pending.content));
-        } catch (IOException | RuntimeException unavailable) {
+        } catch (IOException | RuntimeException | StackOverflowError unavailable) {
             // Save unless the newest backup is known to be intact and equal. The write reports a database failure.
             return false;
         }

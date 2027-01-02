@@ -65,9 +65,9 @@ backup_enderchest: true        # 是否备份末影箱
 backup_exp: true               # 是否备份经验值
 ```
 
-> 定时备份和退出备份会先与该玩家在本服最新的一份备份比较。物品和经验都没变时不再重复保存，也不清理旧备份。世界和位置不参与比较，因此列表里最新一份备份的世界和位置可能早于玩家最后所在的地方。最新一份备份缺失或损坏时会照常保存。手动、死亡和管理员备份每次都保存。
+> 定时备份和退出备份会先与该玩家在本服最新的一份备份比较。物品和经验都没变时不再重复保存，也不清理旧备份。只和最新一份比较，不和更早的备份比较。世界和位置不参与比较，因此列表里最新一份备份的世界和位置可能早于玩家最后所在的地方。最新一份备份缺失或损坏时会照常保存。手动、死亡和管理员备份每次都保存。
 >
-> Scheduled and quit backups are first compared with the player's newest backup on this server. If the items and experience are unchanged, nothing is saved and no old backup is removed. World and position are not compared, so the newest backup can show an earlier world and position than the player's last one. If the newest backup is missing or damaged, a new one is saved. Manual, death and administrator backups are always saved.
+> Scheduled and quit backups are first compared with the player's newest backup on this server. If the items and experience are unchanged, nothing is saved and no old backup is removed. Only the newest backup is compared, not earlier ones. World and position are not compared, so the newest backup can show an earlier world and position than the player's last one. If the newest backup is missing or damaged, a new one is saved. Manual, death and administrator backups are always saved.
 
 > 上一轮定时备份仍有写入未完成时，跳过本轮，并记录一条包含上轮剩余写入数的警告。下一次定时检查时若已完成，则照常备份。死亡、退出、手动和管理员备份仍按提交顺序排队。
 > If a scheduled round is still writing, the next round is skipped with one warning showing the number of unfinished writes from that round. The next interval checks again. Death, quit, manual and admin backups still queue in submission order.
